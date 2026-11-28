@@ -64,6 +64,13 @@ const ATTACHMENT_MIME_TO_EXT: Record<string, string> = {
 
 const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 
+const TIME_SLOTS: string[] = [];
+for (let h = 0; h < 24; h += 1) {
+  for (const m of [0, 15, 30, 45]) {
+    TIME_SLOTS.push(`${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`);
+  }
+}
+
 const VIOLET = '#8B5E34';
 
 const containerStyle: React.CSSProperties = {
@@ -153,6 +160,8 @@ export default function EventScheduleAdminPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [form, setForm] = useState({ title: '', body: '', date: '', time: '10:00' });
+  const [timeMode, setTimeMode] = useState<'slot' | 'exact'>('slot');
+  const [exactTime, setExactTime] = useState('10:00');
   const attachmentInputRef = useRef<HTMLInputElement | null>(null);
   const [attachment, setAttachment] = useState<CampaignAttachment | null>(null);
   const [attachmentName, setAttachmentName] = useState('');
@@ -302,12 +311,12 @@ export default function EventScheduleAdminPage() {
         body: JSON.stringify({
           title: form.title,
           body: form.body,
-          scheduledAt: `${form.date}T${form.time}`,
+          scheduledAt: `${form.date}T${timeMode === 'slot' ? form.time : exactTime}`,
           attachment,
           couponId: couponId || null,
         }),
       });
-      setFormMessage(adminText(locale, 'scheduledMessage', { date: form.date, time: form.time }));
+      setFormMessage(adminText(locale, 'scheduledMessage', { date: form.date, time: timeMode === 'slot' ? form.time : exactTime }));
       setForm({ ...form, title: '', body: '' });
       setAttachment(null);
       setAttachmentName('');
@@ -471,7 +480,21 @@ export default function EventScheduleAdminPage() {
         </label>
         <label style={labelStyle}>
           {adminText(locale, 'timeLabel')}
-          <input style={inputStyle} type="time" value={form.time} onChange={(e) => setForm({ ...form, time: e.target.value })} />
+          <select style={inputStyle} value={timeMode} onChange={(e) => setTimeMode(e.target.value as 'slot' | 'exact')}>
+            <option value="slot">{adminText(locale, 'timeSlotMode')}</option>
+            <option value="exact">{adminText(locale, 'timeExactMode')}</option>
+          </select>
+          {timeMode === 'slot' ? (
+            <select style={{ ...inputStyle, marginTop: 8 }} value={form.time} onChange={(e) => setForm({ ...form, time: e.target.value })}>
+              {TIME_SLOTS.map((slot) => (
+                <option key={slot} value={slot}>
+                  {slot}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <input style={{ ...inputStyle, marginTop: 8 }} type="time" value={exactTime} onChange={(e) => setExactTime(e.target.value)} />
+          )}
         </label>
         <button
           onClick={handleSchedule}

@@ -1,7 +1,7 @@
 // app/api/events/[eventId]/campaigns/route.ts
 // 主催者向け配信 API: 一覧、即時配信、予約配信（分単位の時刻指定可）。
 // 即時配信はその場で実行し、送信時点の購読者数を課金根拠として記録する。
-// 予約配信は event-tick（15分スケジューラ）が到期分を実行する。
+// 予約配信は event-tick（毎分スケジューラ）が到期分を実行する。
 import { NextResponse } from 'next/server';
 import { requireEventOwner } from '@/lib/event-auth';
 import { getCoupon } from '@/lib/event-coupon';

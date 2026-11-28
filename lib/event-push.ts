@@ -8,7 +8,7 @@
 // - 課金の根拠は「送信時点の購読者数」。送信のたびに購読者数を数えて
 //   campaign の sentCount に記録する（最終レポートの campaignSends が読む形式）。
 // - 即時配信も予約配信も campaign レコードを介す。予約は分単位の時刻指定で、
-//   15分スケジューラ（event-tick）が到期分を実行する。リセット処理とは分離し、
+//   毎分実行のスケジューラ（event-tick）が到期分を実行する。リセット処理とは分離し、
 //   tick 内でも独立したステップとして実行する（干渉しない原則）。
 import { FieldValue } from 'firebase-admin/firestore';
 import { db, messaging } from './firebase-admin';
@@ -169,7 +169,7 @@ export interface EventCampaign {
   kind: CampaignKind;
   status: CampaignStatus;
   /** 予約時刻（JST 'YYYY-MM-DDTHH:MM'、分単位で指定可）。即時配信は作成時刻。
-   * 実際の送信は15分ごとのスケジューラが到期分を実行する。 */
+   * 実際の送信は毎分実行のスケジューラが到期分を実行する。 */
   scheduledAt: string | null;
   sentAt: string | null;
   /** 送信時点の購読者数（課金の根拠） */
@@ -193,7 +193,7 @@ export function jstDateTimeString(date: Date): string {
 
 /**
  * 予約時刻の形式が正しいか（JST 'YYYY-MM-DDTHH:MM'、分単位で指定可）。
- * 実際の送信は15分ごとのスケジューラが、指定時刻を過ぎた最初の回に実行する。
+ * 実際の送信は毎分実行のスケジューラが、指定時刻になった分を実行する。
  */
 export function isValidScheduleDateTime(value: string): boolean {
   if (!SCHEDULE_PATTERN.test(value)) return false;

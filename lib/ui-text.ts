@@ -2963,6 +2963,18 @@ export const ADMIN_TEXT = {
     zh: '时间',
     ko: '시각',
   },
+  timeSlotMode: {
+    ja: '15分刻み',
+    en: '15-minute slots',
+    zh: '15分钟间隔',
+    ko: '15분 단위',
+  },
+  timeExactMode: {
+    ja: '時刻を指定',
+    en: 'Exact time',
+    zh: '指定时间',
+    ko: '시각 지정',
+  },
   scheduleButton: {
     ja: '予約する',
     en: 'Schedule',
