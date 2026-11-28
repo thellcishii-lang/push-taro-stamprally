@@ -7,8 +7,8 @@
 //   宛先のファンアウトは FCM 側が行う。
 // - 課金の根拠は「送信時点の購読者数」。送信のたびに購読者数を数えて
 //   campaign の sentCount に記録する（最終レポートの campaignSends が読む形式）。
-// - 即時配信も予約配信も campaign レコードを介す。予約は15分刻みで、
-//   15分スケジューラ（event-tick）が到期分を実行する。リセット処理とは分離し、
+// - 即時配信も予約配信も campaign レコードを介す。予約は分単位の時刻指定で、
+//   毎分実行のスケジューラ（event-tick）が到期分を実行する。リセット処理とは分離し、
 //   tick 内でも独立したステップとして実行する（干渉しない原則）。
 import { FieldValue } from 'firebase-admin/firestore';
 import { db, messaging } from './firebase-admin';
@@ -168,7 +168,8 @@ export interface EventCampaign {
   bodyI18n: Partial<Record<Locale, string>>;
   kind: CampaignKind;
   status: CampaignStatus;
-  /** 予約時刻（JST 'YYYY-MM-DDTHH:MM'、15分刻み）。即時配信は作成時刻 */
+  /** 予約時刻（JST 'YYYY-MM-DDTHH:MM'、分単位で指定可）。即時配信は作成時刻。
+   * 実際の送信は毎分実行のスケジューラが到期分を実行する。 */
   scheduledAt: string | null;
   sentAt: string | null;
   /** 送信時点の購読者数（課金の根拠） */
@@ -178,6 +179,8 @@ export interface EventCampaign {
   sendingStartedAt: string | null;
   /** 宣伝ファイルの添付（任意）。無い配信は null */
   attachment: CampaignAttachment | null;
+  /** 添付するクーポンの ID（任意）。無い配信は null */
+  couponId: string | null;
   createdAt: string;
 }
 
@@ -188,13 +191,16 @@ export function jstDateTimeString(date: Date): string {
   return `${jstDateString(date)}T${jstTimeString(date)}`;
 }
 
-/** 予約時刻が15分刻み（00/15/30/45分）かどうか。 */
-export function isFifteenMinuteSlot(value: string): boolean {
+/**
+ * 予約時刻の形式が正しいか（JST 'YYYY-MM-DDTHH:MM'、分単位で指定可）。
+ * 実際の送信は毎分実行のスケジューラが、指定時刻になった分を実行する。
+ */
+export function isValidScheduleDateTime(value: string): boolean {
   if (!SCHEDULE_PATTERN.test(value)) return false;
   const hour = Number(value.slice(11, 13));
   const minute = Number(value.slice(14, 16));
   if (hour > 23 || minute > 59) return false;
-  return minute % 15 === 0;
+  return true;
 }
 
 /** 予約が到期しているか（純粋関数）。 */
@@ -235,6 +241,7 @@ function toCampaign(
     error: (d.error as string | null) ?? null,
     sendingStartedAt: d.sendingStartedAt?.toDate?.().toISOString() ?? null,
     attachment: readCampaignAttachment(eventId, d.attachment),
+    couponId: typeof d.couponId === 'string' && d.couponId ? d.couponId : null,
     createdAt: d.createdAt?.toDate?.().toISOString() ?? '',
   };
 }
@@ -250,6 +257,8 @@ export async function createCampaignRecord(
     ownerUid: string;
     /** 宣伝ファイルの添付（任意、未検証の値でもよい） */
     attachment?: unknown;
+    /** 添付するクーポンの ID（任意） */
+    couponId?: string | null;
   },
 ): Promise<EventCampaign> {
   const title = input.title.trim();
@@ -276,6 +285,10 @@ export async function createCampaignRecord(
     sentCount: null,
     error: null,
     attachment: parsedAttachment.attachment,
+    couponId:
+      typeof input.couponId === 'string' && input.couponId.trim()
+        ? input.couponId.trim()
+        : null,
     createdAt: FieldValue.serverTimestamp(),
   });
   const created = await ref.get();
@@ -346,6 +359,8 @@ export interface EventNotice {
   body: string;
   sentAt: string | null;
   attachment: CampaignAttachment | null;
+  /** 添付されたクーポンの ID。クーポンの解決（表示・取得可否）は呼び出し側で行う */
+  couponId: string | null;
 }
 
 /**
@@ -376,6 +391,7 @@ export function buildNotices(
         campaign.body,
       sentAt: campaign.sentAt,
       attachment: campaign.attachment,
+      couponId: campaign.couponId,
     }));
 }
 

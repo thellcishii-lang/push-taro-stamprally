@@ -160,6 +160,8 @@ export default function EventScheduleAdminPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [form, setForm] = useState({ title: '', body: '', date: '', time: '10:00' });
+  const [timeMode, setTimeMode] = useState<'slot' | 'exact'>('slot');
+  const [exactTime, setExactTime] = useState('10:00');
   const attachmentInputRef = useRef<HTMLInputElement | null>(null);
   const [attachment, setAttachment] = useState<CampaignAttachment | null>(null);
   const [attachmentName, setAttachmentName] = useState('');
@@ -215,6 +217,26 @@ export default function EventScheduleAdminPage() {
   useEffect(() => {
     if (user) void loadCampaigns();
   }, [user, loadCampaigns]);
+
+  const [couponOptions, setCouponOptions] = useState<{ id: string; title: string }[]>([]);
+  const [couponId, setCouponId] = useState('');
+
+  const loadCoupons = useCallback(async () => {
+    if (!user) return;
+    try {
+      const data = await callApi(`/api/events/${eventId}/coupons`);
+      const list = (data.coupons ?? []) as { id: string; title: string; active: boolean }[];
+      setCouponOptions(
+        list.filter((c) => c.active).map((c) => ({ id: c.id, title: c.title })),
+      );
+    } catch {
+      // クーポン一覧が読めなくても配信自体は止めない
+    }
+  }, [user, eventId, callApi]);
+
+  useEffect(() => {
+    if (user) void loadCoupons();
+  }, [user, loadCoupons]);
 
   // サイドバーにプロジェクト名を出すためだけの取得（失敗しても画面は止めない）。
   const loadEventName = useCallback(async () => {
@@ -289,14 +311,16 @@ export default function EventScheduleAdminPage() {
         body: JSON.stringify({
           title: form.title,
           body: form.body,
-          scheduledAt: `${form.date}T${form.time}`,
+          scheduledAt: `${form.date}T${timeMode === 'slot' ? form.time : exactTime}`,
           attachment,
+          couponId: couponId || null,
         }),
       });
-      setFormMessage(adminText(locale, 'scheduledMessage', { date: form.date, time: form.time }));
+      setFormMessage(adminText(locale, 'scheduledMessage', { date: form.date, time: timeMode === 'slot' ? form.time : exactTime }));
       setForm({ ...form, title: '', body: '' });
       setAttachment(null);
       setAttachmentName('');
+      setCouponId('');
       await loadCampaigns();
     } catch (e) {
       setFormMessage(e instanceof Error ? e.message : adminText(locale, 'scheduleFailed'));
@@ -440,18 +464,37 @@ export default function EventScheduleAdminPage() {
           {attachmentError && <p style={adminErrorTextStyle}>{attachmentError}</p>}
         </div>
         <label style={labelStyle}>
+          {adminText(locale, 'pushCouponLabel')}
+          <select style={inputStyle} value={couponId} onChange={(e) => setCouponId(e.target.value)}>
+            <option value="">{adminText(locale, 'pushCouponNone')}</option>
+            {couponOptions.map((coupon) => (
+              <option key={coupon.id} value={coupon.id}>
+                {coupon.title}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label style={labelStyle}>
           {adminText(locale, 'dateLabel')}
           <input style={inputStyle} type="date" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} />
         </label>
         <label style={labelStyle}>
           {adminText(locale, 'timeLabel')}
-          <select style={inputStyle} value={form.time} onChange={(e) => setForm({ ...form, time: e.target.value })}>
-            {TIME_SLOTS.map((slot) => (
-              <option key={slot} value={slot}>
-                {slot}
-              </option>
-            ))}
+          <select style={inputStyle} value={timeMode} onChange={(e) => setTimeMode(e.target.value as 'slot' | 'exact')}>
+            <option value="slot">{adminText(locale, 'timeSlotMode')}</option>
+            <option value="exact">{adminText(locale, 'timeExactMode')}</option>
           </select>
+          {timeMode === 'slot' ? (
+            <select style={{ ...inputStyle, marginTop: 8 }} value={form.time} onChange={(e) => setForm({ ...form, time: e.target.value })}>
+              {TIME_SLOTS.map((slot) => (
+                <option key={slot} value={slot}>
+                  {slot}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <input style={{ ...inputStyle, marginTop: 8 }} type="time" value={exactTime} onChange={(e) => setExactTime(e.target.value)} />
+          )}
         </label>
         <button
           onClick={handleSchedule}

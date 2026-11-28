@@ -2795,6 +2795,18 @@ export const ADMIN_TEXT = {
     zh: '宣传文件（可选）',
     ko: '홍보 파일(선택 사항)',
   },
+  pushCouponLabel: {
+    ja: '添付するクーポン（任意）',
+    en: 'Coupon to attach (optional)',
+    zh: '要附加的优惠券（可选）',
+    ko: '첨부할 쿠폰(선택 사항)',
+  },
+  pushCouponNone: {
+    ja: 'なし',
+    en: 'None',
+    zh: '无',
+    ko: '없음',
+  },
   attachmentNote: {
     ja: 'PDFまたは画像を1点まで添付できます。来場者の「お知らせ」に表示され、タップで開きます（10MBまで）。',
     en: 'Attach one PDF or image. It appears in visitor notices and opens on tap (up to 10 MB).',
@@ -2946,10 +2958,22 @@ export const ADMIN_TEXT = {
     ko: '발송일',
   },
   timeLabel: {
-    ja: '時刻（15分刻み）',
-    en: 'Time (15-minute slots)',
-    zh: '时间（15分钟间隔）',
-    ko: '시각(15분 단위)',
+    ja: '時刻',
+    en: 'Time',
+    zh: '时间',
+    ko: '시각',
+  },
+  timeSlotMode: {
+    ja: '15分刻み',
+    en: '15-minute slots',
+    zh: '15分钟间隔',
+    ko: '15분 단위',
+  },
+  timeExactMode: {
+    ja: '時刻を指定',
+    en: 'Exact time',
+    zh: '指定时间',
+    ko: '시각 지정',
   },
   scheduleButton: {
     ja: '予約する',

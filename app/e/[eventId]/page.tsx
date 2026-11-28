@@ -221,6 +221,7 @@ interface EventNotice {
     type: 'pdf' | 'image';
     storagePath: string;
   } | null;
+  coupon?: { id: string; title: string } | null;
 }
 
 function normalizePhoneNumber(value: string): string {
@@ -3264,6 +3265,52 @@ export default function EventVisitorPage() {
                       >
                         📄 {uiText(locale, 'noticePdfLabel')}
                       </a>
+                    )}
+                    {notice.coupon && (
+                      <div
+                        style={{
+                          marginTop: 10,
+                          padding: '11px 12px',
+                          borderRadius: 12,
+                          border: `1px solid ${SOFT_BORDER}`,
+                          backgroundColor: SOFT_BG,
+                        }}
+                      >
+                        <div style={{ fontWeight: 800, fontSize: 14.5 }}>
+                          🎫 {notice.coupon.title}
+                        </div>
+                        <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 8 }}>
+                          {(() => {
+                            const claim = myClaims.find(
+                              (c) => c.couponId === notice.coupon?.id,
+                            );
+                            return (
+                              <button
+                                onClick={() => {
+                                  if (notice.coupon) void handleClaim(notice.coupon.id);
+                                }}
+                                disabled={busy || claim !== undefined}
+                                style={{
+                                  padding: '8px 18px',
+                                  fontWeight: 700,
+                                  fontSize: 13.5,
+                                  borderRadius: 10,
+                                  border: 'none',
+                                  backgroundColor: claim ? '#e2e8f0' : CLAIM_BLUE,
+                                  color: claim ? '#64748b' : '#ffffff',
+                                  cursor: claim ? 'default' : 'pointer',
+                                }}
+                              >
+                                {claim
+                                  ? claim.status === 'redeemed'
+                                    ? uiText(locale, 'redeemedButton')
+                                    : uiText(locale, 'claimedButton')
+                                  : uiText(locale, 'claimButton')}
+                              </button>
+                            );
+                          })()}
+                        </div>
+                      </div>
                     )}
                   </article>
                 );

@@ -10,8 +10,9 @@ import { db } from '@/lib/firebase-admin';
 import { EVENT_SUBCOLLECTIONS } from '@/lib/event';
 import { memberIdFromRequest } from '@/lib/event-member-auth';
 import { getEvent } from '@/lib/event-store';
+import { getCoupon } from '@/lib/event-coupon';
 import { buildNotices, listCampaigns } from '@/lib/event-push';
-import { isLocale, resolveLocale } from '@/lib/i18n';
+import { isLocale, pickLocalizedText, resolveLocale } from '@/lib/i18n';
 
 export const dynamic = 'force-dynamic';
 
@@ -51,5 +52,29 @@ export async function GET(
 
   const campaigns = await listCampaigns(eventId);
   const notices = buildNotices(campaigns, locale, event.defaultLocale);
-  return NextResponse.json({ notices });
+
+  // 添付クーポンを解決する: 実在し公開中のクーポンだけ、タイトル付きで返す
+  // （参加者はお知らせからそのまま取得できる）。
+  const couponIds = [
+    ...new Set(notices.map((n) => n.couponId).filter((id) => id !== null)),
+  ] as string[];
+  const couponMap = new Map<string, { id: string; title: string }>();
+  await Promise.all(
+    couponIds.map(async (couponId) => {
+      const coupon = await getCoupon(eventId, couponId);
+      if (coupon && coupon.active) {
+        couponMap.set(couponId, {
+          id: couponId,
+          title:
+            pickLocalizedText(coupon.titleI18n, locale, event.defaultLocale) ||
+            coupon.title,
+        });
+      }
+    }),
+  );
+  const enriched = notices.map((notice) => ({
+    ...notice,
+    coupon: notice.couponId ? (couponMap.get(notice.couponId) ?? null) : null,
+  }));
+  return NextResponse.json({ notices: enriched });
 }

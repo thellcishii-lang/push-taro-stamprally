@@ -227,6 +227,26 @@ export default function EventPushAdminPage() {
     if (user) void loadCampaigns();
   }, [user, loadCampaigns]);
 
+  const [couponOptions, setCouponOptions] = useState<{ id: string; title: string }[]>([]);
+  const [couponId, setCouponId] = useState('');
+
+  const loadCoupons = useCallback(async () => {
+    if (!user) return;
+    try {
+      const data = await callApi(`/api/events/${eventId}/coupons`);
+      const list = (data.coupons ?? []) as { id: string; title: string; active: boolean }[];
+      setCouponOptions(
+        list.filter((c) => c.active).map((c) => ({ id: c.id, title: c.title })),
+      );
+    } catch {
+      // クーポン一覧が読めなくても配信自体は止めない
+    }
+  }, [user, eventId, callApi]);
+
+  useEffect(() => {
+    if (user) void loadCoupons();
+  }, [user, loadCoupons]);
+
   // サイドバーにプロジェクト名を出すためだけの取得（失敗しても画面は止めない）。
   const loadEventName = useCallback(async () => {
     if (!user) return;
@@ -298,13 +318,14 @@ export default function EventPushAdminPage() {
     try {
       const data = await callApi(`/api/events/${eventId}/campaigns`, {
         method: 'POST',
-        body: JSON.stringify({ title, body, attachment }),
+        body: JSON.stringify({ title, body, attachment, couponId: couponId || null }),
       });
       setPushMessage(adminText(locale, 'sentMessage', { count: String(data.campaign?.sentCount ?? 0) }));
       setTitle('');
       setBody('');
       setAttachment(null);
       setAttachmentName('');
+      setCouponId('');
       await loadCampaigns();
     } catch (e) {
       setPushMessage(e instanceof Error ? e.message : adminText(locale, 'sendFailed'));
@@ -451,6 +472,17 @@ export default function EventPushAdminPage() {
           )}
           {attachmentError && <p style={adminErrorTextStyle}>{attachmentError}</p>}
         </div>
+        <label style={labelStyle}>
+          {adminText(locale, 'pushCouponLabel')}
+          <select style={inputStyle} value={couponId} onChange={(e) => setCouponId(e.target.value)}>
+            <option value="">{adminText(locale, 'pushCouponNone')}</option>
+            {couponOptions.map((coupon) => (
+              <option key={coupon.id} value={coupon.id}>
+                {coupon.title}
+              </option>
+            ))}
+          </select>
+        </label>
         <button
           onClick={handleSend}
           disabled={busy || attachmentUploading || !title.trim() || !body.trim()}
