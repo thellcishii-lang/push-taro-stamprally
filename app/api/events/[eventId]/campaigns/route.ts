@@ -1,14 +1,15 @@
 // app/api/events/[eventId]/campaigns/route.ts
-// 主催者向け配信 API: 一覧、即時配信、予約配信（15分刻み）。
+// 主催者向け配信 API: 一覧、即時配信、予約配信（分単位の時刻指定可）。
 // 即時配信はその場で実行し、送信時点の購読者数を課金根拠として記録する。
 // 予約配信は event-tick（15分スケジューラ）が到期分を実行する。
 import { NextResponse } from 'next/server';
 import { requireEventOwner } from '@/lib/event-auth';
+import { getCoupon } from '@/lib/event-coupon';
 import {
   createCampaignRecord,
   executeCampaign,
   getCampaign,
-  isFifteenMinuteSlot,
+  isValidScheduleDateTime,
   jstDateTimeString,
   listCampaigns,
   parseCampaignAttachment,
@@ -54,16 +55,31 @@ export async function POST(
   }
   const attachment = parsedAttachment.attachment;
 
+  // 添付するクーポン（任意）。実在するクーポンだけを受け付ける。
+  const couponId =
+    typeof body.couponId === 'string' && body.couponId.trim()
+      ? body.couponId.trim()
+      : null;
+  if (couponId) {
+    const coupon = await getCoupon(eventId, couponId);
+    if (!coupon) {
+      return NextResponse.json(
+        { error: '指定されたクーポンが見つかりません' },
+        { status: 400 },
+      );
+    }
+  }
+
   const now = new Date();
   const nowJst = jstDateTimeString(now);
   const scheduledAt = typeof body.scheduledAt === 'string' ? body.scheduledAt : '';
 
   try {
     if (scheduledAt) {
-      // 予約配信: 15分刻み・未来の時刻だけを受ける
-      if (!isFifteenMinuteSlot(scheduledAt)) {
+      // 予約配信: 形式が正しく・未来の時刻だけを受ける（分単位で指定可）
+      if (!isValidScheduleDateTime(scheduledAt)) {
         return NextResponse.json(
-          { error: '予約時刻は15分刻み（00/15/30/45分）で指定してください' },
+          { error: '予約時刻の形式が正しくありません' },
           { status: 400 },
         );
       }
@@ -80,6 +96,7 @@ export async function POST(
         scheduledAt,
         ownerUid: guard.uid,
         attachment,
+        couponId,
       });
       return NextResponse.json({ campaign }, { status: 201 });
     }
@@ -92,6 +109,7 @@ export async function POST(
       scheduledAt: nowJst,
       ownerUid: guard.uid,
       attachment,
+      couponId,
     });
     const result = await executeCampaign(eventId, campaign.id);
     const executed = await getCampaign(eventId, campaign.id);

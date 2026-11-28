@@ -5,29 +5,26 @@ import {
   EventCampaign,
   buildNotices,
   isCampaignDue,
-  isFifteenMinuteSlot,
+  isValidScheduleDateTime,
   jstDateTimeString,
   localizedCampaignTexts,
   parseCampaignAttachment,
   readCampaignAttachment,
 } from './event-push';
 
-describe('isFifteenMinuteSlot', () => {
-  it('15分刻みの時刻を受け付ける', () => {
-    expect(isFifteenMinuteSlot('2026-11-07T10:00')).toBe(true);
-    expect(isFifteenMinuteSlot('2026-11-07T10:15')).toBe(true);
-    expect(isFifteenMinuteSlot('2026-11-07T10:30')).toBe(true);
-    expect(isFifteenMinuteSlot('2026-11-07T23:45')).toBe(true);
+describe('isValidScheduleDateTime', () => {
+  it('分単位の時刻を受け付ける（15分刻みでなくてもよい）', () => {
+    expect(isValidScheduleDateTime('2026-11-07T10:00')).toBe(true);
+    expect(isValidScheduleDateTime('2026-11-07T10:05')).toBe(true);
+    expect(isValidScheduleDateTime('2026-11-07T10:59')).toBe(true);
+    expect(isValidScheduleDateTime('2026-11-07T23:45')).toBe(true);
   });
-  it('刻み外の時刻は受け付けない', () => {
-    expect(isFifteenMinuteSlot('2026-11-07T10:05')).toBe(false);
-    expect(isFifteenMinuteSlot('2026-11-07T10:59')).toBe(false);
-  });
-  it('形式が違うものは受け付けない', () => {
-    expect(isFifteenMinuteSlot('2026-11-07 10:00')).toBe(false);
-    expect(isFifteenMinuteSlot('10:00')).toBe(false);
-    expect(isFifteenMinuteSlot('2026-11-07T24:00')).toBe(false);
-    expect(isFifteenMinuteSlot('')).toBe(false);
+
+  it('形式が違うもの・範囲外の時刻を弾く', () => {
+    expect(isValidScheduleDateTime('2026-11-07 10:00')).toBe(false);
+    expect(isValidScheduleDateTime('10:00')).toBe(false);
+    expect(isValidScheduleDateTime('2026-11-07T24:00')).toBe(false);
+    expect(isValidScheduleDateTime('')).toBe(false);
   });
 });
 
@@ -207,6 +204,7 @@ describe('buildNotices', () => {
     error: null,
     sendingStartedAt: null,
     attachment: null,
+    couponId: null,
     createdAt: '2026-11-07T01:00:00.000Z',
     ...overrides,
   });
@@ -233,6 +231,15 @@ describe('buildNotices', () => {
       'en',
     );
     expect(koNotices[0].title).toBe('お知らせ');
+  });
+  it('添付クーポンの ID を引き継ぐ', () => {
+    const withCoupon = buildNotices(
+      [makeCampaign({ couponId: 'cp1' })],
+      'ja',
+    );
+    expect(withCoupon[0].couponId).toBe('cp1');
+    const withoutCoupon = buildNotices([makeCampaign({})], 'ja');
+    expect(withoutCoupon[0].couponId).toBeNull();
   });
   it('上限件数で切り、添付を引き継ぐ', () => {
     const attachment = {

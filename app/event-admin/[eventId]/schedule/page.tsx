@@ -64,13 +64,6 @@ const ATTACHMENT_MIME_TO_EXT: Record<string, string> = {
 
 const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 
-const TIME_SLOTS: string[] = [];
-for (let h = 0; h < 24; h += 1) {
-  for (const m of [0, 15, 30, 45]) {
-    TIME_SLOTS.push(`${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`);
-  }
-}
-
 const VIOLET = '#8B5E34';
 
 const containerStyle: React.CSSProperties = {
@@ -216,6 +209,26 @@ export default function EventScheduleAdminPage() {
     if (user) void loadCampaigns();
   }, [user, loadCampaigns]);
 
+  const [couponOptions, setCouponOptions] = useState<{ id: string; title: string }[]>([]);
+  const [couponId, setCouponId] = useState('');
+
+  const loadCoupons = useCallback(async () => {
+    if (!user) return;
+    try {
+      const data = await callApi(`/api/events/${eventId}/coupons`);
+      const list = (data.coupons ?? []) as { id: string; title: string; active: boolean }[];
+      setCouponOptions(
+        list.filter((c) => c.active).map((c) => ({ id: c.id, title: c.title })),
+      );
+    } catch {
+      // クーポン一覧が読めなくても配信自体は止めない
+    }
+  }, [user, eventId, callApi]);
+
+  useEffect(() => {
+    if (user) void loadCoupons();
+  }, [user, loadCoupons]);
+
   // サイドバーにプロジェクト名を出すためだけの取得（失敗しても画面は止めない）。
   const loadEventName = useCallback(async () => {
     if (!user) return;
@@ -291,12 +304,14 @@ export default function EventScheduleAdminPage() {
           body: form.body,
           scheduledAt: `${form.date}T${form.time}`,
           attachment,
+          couponId: couponId || null,
         }),
       });
       setFormMessage(adminText(locale, 'scheduledMessage', { date: form.date, time: form.time }));
       setForm({ ...form, title: '', body: '' });
       setAttachment(null);
       setAttachmentName('');
+      setCouponId('');
       await loadCampaigns();
     } catch (e) {
       setFormMessage(e instanceof Error ? e.message : adminText(locale, 'scheduleFailed'));
@@ -440,18 +455,23 @@ export default function EventScheduleAdminPage() {
           {attachmentError && <p style={adminErrorTextStyle}>{attachmentError}</p>}
         </div>
         <label style={labelStyle}>
+          {adminText(locale, 'pushCouponLabel')}
+          <select style={inputStyle} value={couponId} onChange={(e) => setCouponId(e.target.value)}>
+            <option value="">{adminText(locale, 'pushCouponNone')}</option>
+            {couponOptions.map((coupon) => (
+              <option key={coupon.id} value={coupon.id}>
+                {coupon.title}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label style={labelStyle}>
           {adminText(locale, 'dateLabel')}
           <input style={inputStyle} type="date" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} />
         </label>
         <label style={labelStyle}>
           {adminText(locale, 'timeLabel')}
-          <select style={inputStyle} value={form.time} onChange={(e) => setForm({ ...form, time: e.target.value })}>
-            {TIME_SLOTS.map((slot) => (
-              <option key={slot} value={slot}>
-                {slot}
-              </option>
-            ))}
-          </select>
+          <input style={inputStyle} type="time" value={form.time} onChange={(e) => setForm({ ...form, time: e.target.value })} />
         </label>
         <button
           onClick={handleSchedule}
