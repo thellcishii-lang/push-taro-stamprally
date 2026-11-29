@@ -66,6 +66,16 @@ service firebase.storage {
     match /events/{eventId}/campaign-files/{fileName} {
       allow read: if true;
     }
+    // ポータル（マルチテナント）のアイコン画像: 本人が自分の uid の
+    // フォルダにだけアップロードできる。読み取りは公開（タイル表示用）。
+    match /portalIcons/{uid}/{fileName} {
+      allow read: if true;
+      allow create, update: if request.auth != null
+        && request.auth.uid == uid
+        && fileName.matches('.*\\.(png|jpe?g|webp|gif)')
+        && request.resource.contentType.matches('image/.*')
+        && request.resource.size <= 5 * 1024 * 1024;
+    }
     match /{allPaths=**} {
       allow read, write: if false;
     }

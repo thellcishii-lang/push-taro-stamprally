@@ -76,5 +76,16 @@ export async function GET(
     ...notice,
     coupon: notice.couponId ? (couponMap.get(notice.couponId) ?? null) : null,
   }));
+
+  // マルチテナント: ポータルの未読バッジ用に、最終確認時刻を記録する
+  // （失敗してもお知らせの取得自体は止めない）。
+  try {
+    await subscriberSnap.ref.update({
+      lastNoticeSeenAt: new Date().toISOString(),
+    });
+  } catch (error) {
+    console.warn('[EVENT] お知らせの最終確認記録をスキップ:', error);
+  }
+
   return NextResponse.json({ notices: enriched });
 }
