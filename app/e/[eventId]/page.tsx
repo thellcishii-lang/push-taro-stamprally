@@ -1916,6 +1916,22 @@ export default function EventVisitorPage() {
             </p>
           </div>
         </div>
+        <a
+          href="/portal"
+          style={{
+            background: '#b45309',
+            color: '#fff',
+            borderRadius: 999,
+            padding: '7px 16px',
+            fontSize: 12.5,
+            fontWeight: 700,
+            textDecoration: 'none',
+            whiteSpace: 'nowrap',
+            marginTop: 4,
+          }}
+        >
+          {uiText(locale, 'portalLink')}
+        </a>
       </div>
 
       <header

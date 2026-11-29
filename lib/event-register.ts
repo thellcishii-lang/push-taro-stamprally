@@ -20,6 +20,7 @@ import { EVENT_SUBCOLLECTIONS, EventConfig, jstDateString, localeTopic } from '.
 import { isLocale, normalizeLocale, type Locale } from './i18n';
 import { getEvent } from './event-store';
 import { memberIdForDevice } from './event-coupon';
+import { isPortalEventMuted, recordPortalMembership } from './portal';
 import type { AgeBand, Gender } from './member-demographics';
 
 export function memberIdForPhone(phoneE164: string): string {
@@ -206,8 +207,16 @@ async function registerMember(
   });
   await batch.commit();
 
+  // マルチテナント: 参加先としてポータルの逆引きに積む（失敗しても登録は成立）。
+  try {
+    await recordPortalMembership(memberId, eventId);
+  } catch (error) {
+    console.warn('[EVENT] ポータルの参加先記録をスキップ:', error);
+  }
+
   // 配信は言語別 FCM トピック宛て。失敗しても登録自体は成立させる。
   // 言語が変わった再登録では、旧言語のトピックから外して付け替える。
+  // ポータルで通知オフにした先には付け直さない（オフ＝配信自体が止まる）。
   try {
     if (previousLang && previousLang !== lang) {
       await messaging.unsubscribeFromTopic(
@@ -215,7 +224,12 @@ async function registerMember(
         localeTopic(eventId, previousLang),
       );
     }
-    await messaging.subscribeToTopic([input.fcmToken], localeTopic(eventId, lang));
+    const muted = await isPortalEventMuted(memberId, eventId).catch(
+      () => false,
+    );
+    if (!muted) {
+      await messaging.subscribeToTopic([input.fcmToken], localeTopic(eventId, lang));
+    }
   } catch (error) {
     console.warn('[EVENT] FCMトピック登録をスキップ:', error);
   }
@@ -257,7 +271,13 @@ export async function updateSubscriberLanguage(
   if (token) {
     try {
       await messaging.unsubscribeFromTopic([token], localeTopic(eventId, previous));
-      await messaging.subscribeToTopic([token], localeTopic(eventId, lang));
+      // ポータルで通知オフにした先には付け直さない
+      const muted = await isPortalEventMuted(memberId, eventId).catch(
+        () => false,
+      );
+      if (!muted) {
+        await messaging.subscribeToTopic([token], localeTopic(eventId, lang));
+      }
     } catch (error) {
       console.warn('[EVENT] 言語変更時のトピック付け替えをスキップ:', error);
     }
