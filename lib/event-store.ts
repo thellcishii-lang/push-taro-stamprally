@@ -68,6 +68,7 @@ import {
   normalizeHeroImageUrl,
   normalizeSiteDescription,
   normalizeSiteIconUrl,
+  normalizeSiteBlocks,
   normalizeSiteNotes,
   normalizeThemeColor,
   normalizeTopVisual,
@@ -228,6 +229,7 @@ export async function createEvent(input: CreateEventInput): Promise<EventConfig>
     siteIconUrl: null,
     themeColor: null,
     siteNotes: [],
+    topBlocks: [],
     // トップ掲載も作成時点では無効・料金未設定（特設サイト編集画面で設定する）
     topPlacementEnabled: false,
     topPlacementPrice: null,
@@ -461,6 +463,7 @@ export type UpdateEventInput = Partial<
     | 'siteIconUrl'
     | 'themeColor'
     | 'siteNotes'
+    | 'topBlocks'
     | 'topPlacementEnabled'
     | 'topPlacementPrice'
     | 'loginBonusEnabled'
@@ -576,6 +579,10 @@ export async function updateEvent(
     patch.siteNotes !== undefined
       ? normalizeSiteNotes(patch.siteNotes)
       : undefined;
+  const topBlocks =
+    patch.topBlocks !== undefined
+      ? normalizeSiteBlocks(patch.topBlocks)
+      : undefined;
   // トップ掲載の設定も検証・正規化してから保存する
   const topPlacementEnabled =
     patch.topPlacementEnabled !== undefined
@@ -646,6 +653,7 @@ export async function updateEvent(
       ...(siteIconUrl !== undefined ? { siteIconUrl } : {}),
       ...(themeColor !== undefined ? { themeColor } : {}),
       ...(siteNotes !== undefined ? { siteNotes } : {}),
+      ...(topBlocks !== undefined ? { topBlocks } : {}),
       ...(topPlacementEnabled !== undefined ? { topPlacementEnabled } : {}),
       ...(topPlacementPrice !== undefined ? { topPlacementPrice } : {}),
       ...(loginBonusEnabled !== undefined ? { loginBonusEnabled } : {}),

@@ -5,15 +5,19 @@ import {
   MAX_SITE_NOTES,
   normalizeGourmetDefinition,
   normalizeHeroImageUrl,
+  normalizeSiteBlocks,
   normalizeSiteDescription,
   normalizeSiteIconUrl,
   normalizeSiteNotes,
+  normalizeSitePageInput,
   normalizeThemeColor,
   normalizeTopVisual,
   parseGourmetDefinition,
   parseHeroImageUrl,
+  parseSiteBlocks,
   parseSiteIconUrl,
   parseSiteNotes,
+  parseSitePage,
   parseThemeColor,
   parseSiteSettings,
   parseTopVisual,
@@ -225,6 +229,7 @@ describe('parseSiteSettings', () => {
       siteIconUrl: null,
       themeColor: null,
       siteNotes: [],
+      topBlocks: [],
     });
     expect(parseSiteSettings({})).toEqual({
       siteDescription: '',
@@ -234,6 +239,7 @@ describe('parseSiteSettings', () => {
       siteIconUrl: null,
       themeColor: null,
       siteNotes: [],
+      topBlocks: [],
     });
   });
 
@@ -250,6 +256,7 @@ describe('parseSiteSettings', () => {
         siteIconUrl: 'https://example.com/icon.png',
         themeColor: '#DD5E22',
         siteNotes: [{ title: '題', body: '本文' }],
+        topBlocks: [{ type: 'text', text: 'トップの説明' }],
       }),
     ).toEqual({
       siteDescription: '紹介文',
@@ -262,6 +269,7 @@ describe('parseSiteSettings', () => {
       siteIconUrl: 'https://example.com/icon.png',
       themeColor: '#dd5e22',
       siteNotes: [{ title: '題', body: '本文' }],
+      topBlocks: [{ type: 'text', text: 'トップの説明' }],
     });
   });
 });
@@ -359,5 +367,177 @@ describe('siteImageStoragePath', () => {
     expect(siteImageStoragePath('ev-1', 'abc.jpg')).toBe(
       'events/ev-1/site-images/abc.jpg',
     );
+  });
+});
+
+describe('normalizeSiteBlocks / parseSiteBlocks', () => {
+  it('未指定は空配列', () => {
+    expect(normalizeSiteBlocks(undefined)).toEqual([]);
+    expect(normalizeSiteBlocks(null)).toEqual([]);
+    expect(parseSiteBlocks(undefined)).toEqual([]);
+    expect(parseSiteBlocks('x')).toEqual([]);
+  });
+
+  it('基本ブロックを正規化する（前後空白の除去・既定値）', () => {
+    expect(
+      normalizeSiteBlocks([
+        { type: 'text', text: ' 本文 ' },
+        { type: 'heading-text', heading: ' 見出し ', text: '本文' },
+        { type: 'image', imageUrl: ' https://example.com/a.jpg ' },
+        {
+          type: 'text-image',
+          heading: '',
+          text: '本文',
+          imageUrl: 'https://example.com/b.jpg',
+        },
+        {
+          type: 'images-row',
+          imageUrls: [
+            'https://example.com/1.jpg',
+            'https://example.com/2.jpg',
+            'https://example.com/3.jpg',
+          ],
+        },
+      ]),
+    ).toEqual([
+      { type: 'text', text: '本文' },
+      { type: 'heading-text', level: 2, heading: '見出し', text: '本文' },
+      { type: 'image', imageUrl: 'https://example.com/a.jpg' },
+      {
+        type: 'text-image',
+        level: 2,
+        heading: '',
+        text: '本文',
+        imageUrl: 'https://example.com/b.jpg',
+        imageSide: 'right',
+      },
+      {
+        type: 'images-row',
+        imageUrls: [
+          'https://example.com/1.jpg',
+          'https://example.com/2.jpg',
+          'https://example.com/3.jpg',
+        ],
+      },
+    ]);
+  });
+
+  it('不正なブロックは保存時に例外、読み取り時は捨てる', () => {
+    expect(() =>
+      normalizeSiteBlocks([{ type: 'image', imageUrl: 'http://example.com/a.jpg' }]),
+    ).toThrow();
+    expect(() => normalizeSiteBlocks([{ type: 'unknown' }])).toThrow();
+    expect(() => normalizeSiteBlocks([{ type: 'text', text: ' ' }])).toThrow();
+    expect(
+      parseSiteBlocks([
+        { type: 'image', imageUrl: 'http://example.com/a.jpg' },
+        { type: 'unknown' },
+        { type: 'text', text: '残る' },
+      ]),
+    ).toEqual([{ type: 'text', text: '残る' }]);
+  });
+
+  it('リンクブロック（ページ）は pageId だけを持つ', () => {
+    expect(
+      normalizeSiteBlocks([
+        { type: 'link', label: ' ルールはこちら ', pageId: ' page-1 ' },
+      ]),
+    ).toEqual([{ type: 'link', label: 'ルールはこちら', pageId: 'page-1' }]);
+    expect(
+      parseSiteBlocks([
+        { type: 'link', label: 'ルールはこちら', pageId: 'page-1' },
+      ]),
+    ).toEqual([{ type: 'link', label: 'ルールはこちら', pageId: 'page-1' }]);
+  });
+
+  it('リンクブロック（外部URL）は https のときだけ通る', () => {
+    expect(
+      normalizeSiteBlocks([
+        { type: 'link', label: '公式サイト', url: ' https://example.com/ ' },
+      ]),
+    ).toEqual([
+      { type: 'link', label: '公式サイト', url: 'https://example.com/' },
+    ]);
+    expect(() =>
+      normalizeSiteBlocks([
+        { type: 'link', label: '公式サイト', url: 'http://example.com/' },
+      ]),
+    ).toThrow();
+    expect(
+      parseSiteBlocks([
+        { type: 'link', label: '公式サイト', url: 'http://example.com/' },
+      ]),
+    ).toEqual([]);
+  });
+
+  it('リンクブロックは pageId と url の両方・どちらも無しを弾く', () => {
+    expect(() =>
+      normalizeSiteBlocks([
+        {
+          type: 'link',
+          label: 'リンク',
+          pageId: 'page-1',
+          url: 'https://example.com/',
+        },
+      ]),
+    ).toThrow();
+    expect(() =>
+      normalizeSiteBlocks([{ type: 'link', label: 'リンク' }]),
+    ).toThrow();
+    expect(() =>
+      normalizeSiteBlocks([{ type: 'link', label: ' ', pageId: 'page-1' }]),
+    ).toThrow();
+    // 読み取り時は pageId を優先し、どちらも無ければ捨てる
+    expect(
+      parseSiteBlocks([
+        {
+          type: 'link',
+          label: 'リンク',
+          pageId: 'page-1',
+          url: 'https://example.com/',
+        },
+        { type: 'link', label: 'リンク2' },
+      ]),
+    ).toEqual([{ type: 'link', label: 'リンク', pageId: 'page-1' }]);
+  });
+});
+
+describe('normalizeSitePageInput / parseSitePage', () => {
+  it('タグ表示は未指定なら出す（true）、明示 false はそのまま', () => {
+    expect(
+      normalizeSitePageInput({ title: 'ルール', blocks: [] }),
+    ).toMatchObject({ published: false, showTag: true, sortOrder: 0 });
+    expect(
+      normalizeSitePageInput({ title: 'ルール', blocks: [], showTag: false }),
+    ).toMatchObject({ showTag: false });
+    expect(parseSitePage('p1', { title: 'ルール' }).showTag).toBe(true);
+    expect(
+      parseSitePage('p1', { title: 'ルール', showTag: false }).showTag,
+    ).toBe(false);
+  });
+
+  it('タイトル必須・長さ上限を検証する', () => {
+    expect(() => normalizeSitePageInput({ title: ' ', blocks: [] })).toThrow();
+    expect(() =>
+      normalizeSitePageInput({ title: 'あ'.repeat(61), blocks: [] }),
+    ).toThrow();
+  });
+
+  it('parseSitePage は不正な項目を既定値に倒す', () => {
+    expect(
+      parseSitePage('p1', {
+        title: ' ルール ',
+        topImageUrl: 'http://example.com/x.jpg',
+        blocks: [{ type: 'text', text: '本文' }],
+        published: true,
+        sortOrder: 3,
+      }),
+    ).toMatchObject({
+      id: 'p1',
+      title: 'ルール',
+      topImageUrl: null,
+      published: true,
+      sortOrder: 3,
+    });
   });
 });
