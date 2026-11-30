@@ -70,6 +70,7 @@ import {
   normalizeSiteIconUrl,
   normalizeSiteNotes,
   normalizeThemeColor,
+  normalizeTopVisual,
   parseSiteSettings,
 } from './event-site';
 
@@ -223,6 +224,7 @@ export async function createEvent(input: CreateEventInput): Promise<EventConfig>
     siteDescription: '',
     gourmetDefinition: '',
     heroImageUrl: null,
+    topVisual: null,
     siteIconUrl: null,
     themeColor: null,
     siteNotes: [],
@@ -455,6 +457,7 @@ export type UpdateEventInput = Partial<
     | 'siteDescription'
     | 'gourmetDefinition'
     | 'heroImageUrl'
+    | 'topVisual'
     | 'siteIconUrl'
     | 'themeColor'
     | 'siteNotes'
@@ -557,6 +560,10 @@ export async function updateEvent(
     patch.heroImageUrl !== undefined
       ? normalizeHeroImageUrl(patch.heroImageUrl)
       : undefined;
+  const topVisual =
+    patch.topVisual !== undefined
+      ? normalizeTopVisual(patch.topVisual)
+      : undefined;
   const siteIconUrl =
     patch.siteIconUrl !== undefined
       ? normalizeSiteIconUrl(patch.siteIconUrl)
@@ -635,6 +642,7 @@ export async function updateEvent(
       ...(siteDescription !== undefined ? { siteDescription } : {}),
       ...(gourmetDefinition !== undefined ? { gourmetDefinition } : {}),
       ...(heroImageUrl !== undefined ? { heroImageUrl } : {}),
+      ...(topVisual !== undefined ? { topVisual } : {}),
       ...(siteIconUrl !== undefined ? { siteIconUrl } : {}),
       ...(themeColor !== undefined ? { themeColor } : {}),
       ...(siteNotes !== undefined ? { siteNotes } : {}),

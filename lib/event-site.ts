@@ -5,6 +5,9 @@
 // - gourmetDefinition: ご当地グルメの定義（その土地のカレー等のルール・
 //   素材・スタイル。最大1000字、改行可）
 // - heroImageUrl: ヒーロー画像の公開URL（未設定は null）
+// - topVisual: トップ画像の出し方（1枚表示／スクラブ＝スクロール連動の
+//   複数枚切り替え、最大7枚）。設定されている間は heroImageUrl より
+//   優先して表示される。未設定は null（heroImageUrl の表示に戻る）
 // - siteIconUrl: ヘッダーに表示する正方形アイコンの公開URL（未設定は null）
 // - themeColor: 特設サイトのテーマカラー（#RRGGBB。未設定は null で、
 //   表示側の既定色になる）
@@ -21,6 +24,16 @@ export interface SiteNote {
   body: string;
 }
 
+/**
+ * トップ画像の出し方。スクラブは最大7枚のスクロール連動シーケンス
+ * （初詣の特設サイトと同じ形）。images が空の設定は持たない
+ * （未設定は topVisual 自体を null に倒す）。
+ */
+export interface SiteTopVisual {
+  mode: 'single' | 'scrub';
+  images: string[];
+}
+
 /** 特設サイトの表示内容一式（API の受け渡しとドキュメント保存の形）。 */
 export interface SiteSettings {
   siteDescription: string;
@@ -30,6 +43,12 @@ export interface SiteSettings {
    */
   gourmetDefinition: string;
   heroImageUrl: string | null;
+  /**
+   * トップ画像の出し方（1枚／スクラブ）。未設定は null で、その場合は
+   * heroImageUrl が従来どおり表示される。設定されている間は
+   * heroImageUrl より優先される。
+   */
+  topVisual: SiteTopVisual | null;
   /** ヘッダーに表示する正方形のプロジェクトアイコン。未設定は null */
   siteIconUrl: string | null;
   /**
@@ -42,6 +61,7 @@ export interface SiteSettings {
 
 export const MAX_SITE_DESCRIPTION_LENGTH = 300;
 export const MAX_GOURMET_DEFINITION_LENGTH = 1000;
+export const MAX_TOP_VISUAL_IMAGES = 7;
 export const MAX_SITE_NOTES = 5;
 export const MAX_SITE_NOTE_TITLE_LENGTH = 50;
 export const MAX_SITE_NOTE_BODY_LENGTH = 500;
@@ -120,6 +140,66 @@ export function normalizeHeroImageUrl(input: unknown): string | null {
 /** 読み取り用: ヒーロー画像URL。https の文字列でなければ null に倒す。 */
 export function parseHeroImageUrl(value: unknown): string | null {
   return parseImageUrl(value);
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return typeof value === 'object' && value !== null
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+/**
+ * 保存時検証: トップ画像の出し方。未指定・null は未設定（null）。
+ * - 編集画面の空行は黙って捨てる（追加事項と同じ方針）
+ * - 空行を除いて画像が1枚も無ければ未設定（null）に倒す
+ * - mode が不正・画像が上限超・https でない URL は例外
+ */
+export function normalizeTopVisual(input: unknown): SiteTopVisual | null {
+  if (input === undefined || input === null) return null;
+  const record = asRecord(input);
+  if (!record) throw new Error('トップ画像の設定形式が不正です');
+  const mode = record.mode;
+  if (mode !== undefined && mode !== 'single' && mode !== 'scrub') {
+    throw new Error('トップ画像の設定形式が不正です');
+  }
+  if (record.images !== undefined && !Array.isArray(record.images)) {
+    throw new Error('トップ画像の設定形式が不正です');
+  }
+  const rawImages = Array.isArray(record.images) ? record.images : [];
+  const images: string[] = [];
+  for (const item of rawImages) {
+    if (typeof item !== 'string') {
+      throw new Error('トップ画像URLの形式が不正です');
+    }
+    const url = item.trim();
+    if (!url) continue;
+    if (!isHttpsUrl(url)) {
+      throw new Error('トップ画像URLは https:// で始まる必要があります');
+    }
+    images.push(url);
+  }
+  if (images.length === 0) return null;
+  if (images.length > MAX_TOP_VISUAL_IMAGES) {
+    throw new Error(
+      `トップ画像は最大${MAX_TOP_VISUAL_IMAGES}枚までです`,
+    );
+  }
+  return { mode: mode === 'scrub' ? 'scrub' : 'single', images };
+}
+
+/**
+ * 読み取り用: トップ画像の出し方。不正な URL は捨て、上限で切り、
+ * 実質の画像が無ければ未設定（null）に倒す。
+ */
+export function parseTopVisual(value: unknown): SiteTopVisual | null {
+  const record = asRecord(value);
+  if (!record || !Array.isArray(record.images)) return null;
+  const images = record.images
+    .map((url) => (typeof url === 'string' ? url.trim() : ''))
+    .filter((url) => url && isHttpsUrl(url))
+    .slice(0, MAX_TOP_VISUAL_IMAGES);
+  if (images.length === 0) return null;
+  return { mode: record.mode === 'scrub' ? 'scrub' : 'single', images };
 }
 
 const THEME_COLOR_PATTERN = /^#[0-9a-fA-F]{6}$/;
@@ -229,6 +309,7 @@ export function parseSiteSettings(
     siteDescription: parseSiteDescription(source?.siteDescription),
     gourmetDefinition: parseGourmetDefinition(source?.gourmetDefinition),
     heroImageUrl: parseHeroImageUrl(source?.heroImageUrl),
+    topVisual: parseTopVisual(source?.topVisual),
     siteIconUrl: parseSiteIconUrl(source?.siteIconUrl),
     themeColor: parseThemeColor(source?.themeColor),
     siteNotes: parseSiteNotes(source?.siteNotes),

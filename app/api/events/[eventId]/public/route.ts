@@ -46,6 +46,10 @@ export async function GET(
       // ご当地グルメの定義（未設定は空文字）
       gourmetDefinition: event.gourmetDefinition,
       heroImageUrl: event.heroImageUrl,
+      // トップ画像の出し方（1枚／スクラブ・最大7枚）。未設定は null で、
+      // その間は heroImageUrl が従来どおり表示される。設定されている間は
+      // heroImageUrl より優先される（読み取り時に正規化済みの値）
+      topVisual: event.topVisual,
       // ヘッダーに表示する正方形アイコン（未設定は null）
       siteIconUrl: event.siteIconUrl,
       // テーマカラー（#rrggbb、未設定は null で表示側の既定色）

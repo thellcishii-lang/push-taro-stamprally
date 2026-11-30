@@ -37,6 +37,7 @@ function eventWith(partial: Record<string, unknown>) {
     siteDescription: '紹介文',
     gourmetDefinition: '',
     heroImageUrl: null,
+    topVisual: null,
     siteIconUrl: null,
     themeColor: null,
     siteNotes: [],
