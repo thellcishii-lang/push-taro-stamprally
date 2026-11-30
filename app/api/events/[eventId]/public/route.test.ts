@@ -7,10 +7,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   getEvent: vi.fn(),
   findOrganizerByOwnerUid: vi.fn(),
+  listSitePages: vi.fn(),
 }));
 
 vi.mock('@/lib/event-store', () => ({
   getEvent: mocks.getEvent,
+}));
+vi.mock('@/lib/event-site-pages', () => ({
+  listSitePages: mocks.listSitePages,
 }));
 vi.mock('@/lib/firebase-admin', () => ({
   authAdmin: { verifyIdToken: vi.fn() },
@@ -37,9 +41,11 @@ function eventWith(partial: Record<string, unknown>) {
     siteDescription: '紹介文',
     gourmetDefinition: '',
     heroImageUrl: null,
+    topVisual: null,
     siteIconUrl: null,
     themeColor: null,
     siteNotes: [],
+    topBlocks: [],
     topPlacementEnabled: false,
     topPlacementPrice: null,
     stampRewardType: 'free-dish',
@@ -52,6 +58,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   // 契約レコードが引けない既定では端末認証（smsAuthEnabled: false）
   mocks.findOrganizerByOwnerUid.mockResolvedValue(null);
+  mocks.listSitePages.mockResolvedValue([]);
 });
 
 describe('GET /api/events/[eventId]/public', () => {
@@ -125,6 +132,70 @@ describe('GET /api/events/[eventId]/public', () => {
     const unsetData = await unset.json();
     expect(unsetData.event.stampRewardType).toBe('free-dish');
     expect(unsetData.event.stampBenefitText).toBe('');
+  });
+
+  it('topBlocks を event の中に含めて返す（未設定は空配列）', async () => {
+    mocks.getEvent.mockResolvedValue(
+      eventWith({
+        topBlocks: [
+          { type: 'text', text: '説明' },
+          { type: 'link', label: 'ルールはこちら', pageId: 'page-1' },
+        ],
+      }),
+    );
+    const response = await GET(new Request('http://localhost'), {
+      params: Promise.resolve({ eventId: EVENT_ID }),
+    });
+    const data = await response.json();
+    expect(data.event.topBlocks).toEqual([
+      { type: 'text', text: '説明' },
+      { type: 'link', label: 'ルールはこちら', pageId: 'page-1' },
+    ]);
+
+    mocks.getEvent.mockResolvedValue(eventWith({}));
+    const unset = await GET(new Request('http://localhost'), {
+      params: Promise.resolve({ eventId: EVENT_ID }),
+    });
+    expect((await unset.json()).event.topBlocks).toEqual([]);
+  });
+
+  it('公開済みの説明ページ一覧を sitePages として返す（id・タイトル・タグ表示のみ）', async () => {
+    mocks.getEvent.mockResolvedValue(eventWith({}));
+    mocks.listSitePages.mockResolvedValue([
+      {
+        id: 'page-1',
+        title: 'ルール',
+        topImageUrl: null,
+        blocks: [{ type: 'text', text: '本文はここには出ない' }],
+        published: true,
+        showTag: true,
+        sortOrder: 0,
+        createdAt: '',
+        updatedAt: '',
+      },
+      {
+        id: 'page-2',
+        title: 'アクセス',
+        topImageUrl: null,
+        blocks: [],
+        published: true,
+        showTag: false,
+        sortOrder: 1,
+        createdAt: '',
+        updatedAt: '',
+      },
+    ]);
+    const response = await GET(new Request('http://localhost'), {
+      params: Promise.resolve({ eventId: EVENT_ID }),
+    });
+    const data = await response.json();
+    expect(mocks.listSitePages).toHaveBeenCalledWith(EVENT_ID, {
+      publishedOnly: true,
+    });
+    expect(data.event.sitePages).toEqual([
+      { id: 'page-1', title: 'ルール', showTag: true },
+      { id: 'page-2', title: 'アクセス', showTag: false },
+    ]);
   });
 
   it('未設定のプロジェクトでは siteIconUrl は null', async () => {

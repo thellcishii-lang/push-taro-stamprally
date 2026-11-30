@@ -8,7 +8,7 @@
 //   15分間隔のスケジューラがプロジェクト単独で拾って実行する前提の判定関数を用意する。
 
 import type { Locale } from './i18n';
-import type { SiteNote } from './event-site';
+import type { SiteBlock, SiteNote, SiteTopVisual } from './event-site';
 
 /** 日次リセットの方式。プロジェクトごとに選択する。 */
 export type EventResetMode =
@@ -174,6 +174,15 @@ export interface EventConfig {
   /** 特設サイトのヒーロー画像の公開URL。未設定は null。 */
   heroImageUrl: string | null;
   /**
+   * 特設サイトのトップ画像の出し方（1枚表示／スクラブ＝スクロール連動、
+   * 最大7枚）。主催者が特設サイト編集画面で設定する。未設定は null で、
+   * その間は heroImageUrl が従来どおり表示される。設定されている間は
+   * heroImageUrl より優先される。導入前に作られたプロジェクトには
+   * 項目自体が無いため、読み取り時は null に倒す
+   * （検証・正規化は lib/event-site.ts）。
+   */
+  topVisual: SiteTopVisual | null;
+  /**
    * 特設サイトのヘッダーに表示する正方形のプロジェクトアイコンの
    * 公開URL。未設定は null。導入前に作られたプロジェクトには項目自体が
    * 無いため、読み取り時は null に倒す（検証・正規化は lib/event-site.ts）。
@@ -191,6 +200,14 @@ export interface EventConfig {
    * 編集画面で設定する。未登録なら空配列。
    */
   siteNotes: SiteNote[];
+  /**
+   * 特設サイトのトップの説明エリアに出すブロック列（初詣と共通の形。
+   * リンクブロックを含む）。主催者が特設サイト編集画面で設定する。
+   * 未設定は空配列で、その間トップは従来表示のままになる。
+   * 導入前に作られたプロジェクトには項目自体が無いため、読み取り時は
+   * 空配列に倒す（検証・正規化は lib/event-site.ts）。
+   */
+  topBlocks: SiteBlock[];
   /**
    * 特設サイトのトップ掲載（先頭5枠）課金を有効にするか。主催者が
    * 特設サイト編集画面で設定する。既定オフ。オンの間、参加店は

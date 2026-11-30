@@ -3,8 +3,10 @@
 // app/event-admin/[eventId]/site/page.tsx
 // Push-taro.スタンプラリー 主催者向けの特設サイト編集画面。
 // 本家（push-taro.com）上の特設サイトに表示される、プロジェクトごとの
-// 紹介文・ご当地グルメの定義・ヒーロー画像・アイコン・テーマカラー・
+// 紹介文・ご当地グルメの定義・ヒーロー画像・トップ画像の出し方
+// （1枚／スクラブ）・トップの説明ブロック・アイコン・テーマカラー・
 // 追加事項（タイトル＋本文、最大5件）を編集する。
+// 説明ページ（ルールページ等）の管理は ./pages の別画面。
 // あわせて、トップ掲載（先頭5枠）課金の ON/OFF と月額料金もここで設定する。
 // 保存先はプロジェクトドキュメントのトップレベル項目で、読み書きは
 // /api/events/{eventId}/site-settings、画像アップロードは
@@ -36,6 +38,7 @@ import { adminText, uiText } from '@/lib/ui-text';
 import { AdminShell } from '@/components/AdminShell';
 import { CapWarningBanner } from '@/components/CapWarningBanner';
 import { AdminNav } from '../AdminNav';
+import { BlockEditor, type BlockEditorPageOption } from './BlockEditor';
 import { specialSiteUrl } from '@/lib/special-site';
 import { eventShopApplyUrl } from '@/lib/app-origin';
 import {
@@ -44,7 +47,10 @@ import {
   MAX_SITE_NOTE_BODY_LENGTH,
   MAX_SITE_NOTE_TITLE_LENGTH,
   MAX_SITE_NOTES,
+  MAX_TOP_VISUAL_IMAGES,
+  type SiteBlock,
   type SiteNote,
+  type SiteTopVisual,
 } from '@/lib/event-site';
 
 const VIOLET = '#8B5E34';
@@ -164,10 +170,16 @@ export default function SiteEditAdminPage() {
   const [description, setDescription] = useState('');
   const [gourmetDefinition, setGourmetDefinition] = useState('');
   const [heroImageUrl, setHeroImageUrl] = useState<string | null>(null);
+  const [topVisualMode, setTopVisualMode] =
+    useState<SiteTopVisual['mode']>('single');
+  const [topVisualImages, setTopVisualImages] = useState<string[]>([]);
   const [siteIconUrl, setSiteIconUrl] = useState<string | null>(null);
   const [themeColor, setThemeColor] = useState<string | null>(null);
   const [themeColorHex, setThemeColorHex] = useState('');
   const [notes, setNotes] = useState<SiteNote[]>([{ title: '', body: '' }]);
+  const [topBlocks, setTopBlocks] = useState<SiteBlock[]>([]);
+  // リンクブロックのリンク先候補（このイベントの説明ページ）。
+  const [pageOptions, setPageOptions] = useState<BlockEditorPageOption[]>([]);
   const [topPlacementEnabled, setTopPlacementEnabled] = useState(false);
   const [topPlacementPrice, setTopPlacementPrice] = useState('');
   const [adsEnabled, setAdsEnabled] = useState(false);
@@ -220,10 +232,24 @@ export default function SiteEditAdminPage() {
   const loadSettings = useCallback(async () => {
     if (!user) return;
     try {
-      const [eventData, siteData] = await Promise.all([
+      const [eventData, siteData, pagesData] = await Promise.all([
         callApi(`/api/events/${eventId}`).catch(() => null),
         callApi(`/api/events/${eventId}/site-settings`),
+        callApi(`/api/events/${eventId}/site-pages`).catch(() => null),
       ]);
+      const loadedPages: Array<{ id?: unknown; title?: unknown }> =
+        Array.isArray(pagesData?.pages) ? pagesData.pages : [];
+      setPageOptions(
+        loadedPages
+          .filter(
+            (page): page is { id: string; title: string } =>
+              typeof page.id === 'string' && typeof page.title === 'string',
+          )
+          .map((page) => ({ id: page.id, title: page.title })),
+      );
+      setTopBlocks(
+        Array.isArray(siteData.topBlocks) ? siteData.topBlocks : [],
+      );
       if (typeof eventData?.event?.name === 'string') {
         setEventName(eventData.event.name);
       }
@@ -238,6 +264,7 @@ export default function SiteEditAdminPage() {
       setHeroImageUrl(
         typeof siteData.heroImageUrl === 'string' ? siteData.heroImageUrl : null,
       );
+      applyTopVisual(siteData.topVisual);
       setSiteIconUrl(
         typeof siteData.siteIconUrl === 'string' ? siteData.siteIconUrl : null,
       );
@@ -355,6 +382,35 @@ export default function SiteEditAdminPage() {
     }
   };
 
+  // トップ画像の出し方を API の値でフォームに反映する（読み込み・保存後共通）。
+  const applyTopVisual = (value: unknown) => {
+    const record =
+      typeof value === 'object' && value !== null
+        ? (value as { mode?: unknown; images?: unknown })
+        : null;
+    const images = Array.isArray(record?.images)
+      ? record.images.filter(
+          (url): url is string => typeof url === 'string',
+        )
+      : [];
+    setTopVisualMode(record?.mode === 'scrub' ? 'scrub' : 'single');
+    setTopVisualImages(images);
+  };
+
+  // 保存用に組み立てる。空欄は除き、実質の画像が無ければ未設定（null）。
+  const buildTopVisual = (): SiteTopVisual | null => {
+    const images = topVisualImages
+      .map((url) => url.trim())
+      .filter((url) => url.length > 0);
+    return images.length > 0 ? { mode: topVisualMode, images } : null;
+  };
+
+  const updateTopVisualImage = (index: number, value: string) => {
+    setTopVisualImages((current) =>
+      current.map((url, i) => (i === index ? value : url)),
+    );
+  };
+
   const applyThemeColor = (value: string | null) => {
     setThemeColor(value);
     setThemeColorHex(value ?? '');
@@ -405,9 +461,11 @@ export default function SiteEditAdminPage() {
           siteDescription: description,
           gourmetDefinition,
           heroImageUrl,
+          topVisual: buildTopVisual(),
           siteIconUrl,
           themeColor,
           siteNotes: notes,
+          topBlocks,
           topPlacementEnabled,
           topPlacementPrice: priceText === '' ? null : Number(priceText),
           adsEnabled,
@@ -430,6 +488,7 @@ export default function SiteEditAdminPage() {
       setHeroImageUrl(
         typeof data.heroImageUrl === 'string' ? data.heroImageUrl : null,
       );
+      applyTopVisual(data.topVisual);
       setSiteIconUrl(
         typeof data.siteIconUrl === 'string' ? data.siteIconUrl : null,
       );
@@ -441,6 +500,7 @@ export default function SiteEditAdminPage() {
         ? data.siteNotes
         : [];
       setNotes(savedNotes.length > 0 ? savedNotes : [{ title: '', body: '' }]);
+      setTopBlocks(Array.isArray(data.topBlocks) ? data.topBlocks : []);
       setTopPlacementEnabled(data.topPlacementEnabled === true);
       setTopPlacementPrice(
         typeof data.topPlacementPrice === 'number'
@@ -621,6 +681,106 @@ export default function SiteEditAdminPage() {
             )}
           </div>
           {imageMessage && <p style={adminFeedbackStyle}>{imageMessage}</p>}
+        </div>
+      </section>
+
+      <section style={{ marginTop: 32 }}>
+        <h2 style={sectionTitleStyle}>{adminText(locale, 'topVisualLabel')}</h2>
+        <p style={noteTextStyle}>{adminText(locale, 'topVisualNote')}</p>
+        <div style={{ ...cardStyle, marginTop: 12, padding: 24 }}>
+          <label style={{ ...labelStyle, marginBottom: 0 }}>
+            {adminText(locale, 'topVisualModeLabel')}
+            <select
+              style={inputStyle}
+              value={topVisualMode}
+              onChange={(e) =>
+                setTopVisualMode(
+                  e.target.value === 'scrub' ? 'scrub' : 'single',
+                )
+              }
+            >
+              <option value="single">
+                {adminText(locale, 'topVisualSingle')}
+              </option>
+              <option value="scrub">
+                {adminText(locale, 'topVisualScrub')}
+              </option>
+            </select>
+          </label>
+          {topVisualImages.map((url, i) => (
+            <div
+              key={i}
+              style={{
+                display: 'flex',
+                gap: 8,
+                alignItems: 'flex-end',
+                marginTop: 12,
+              }}
+            >
+              <label style={{ ...labelStyle, flex: 1, marginBottom: 0 }}>
+                {adminText(locale, 'topVisualImageUrlLabel')} {i + 1}
+                <input
+                  style={inputStyle}
+                  value={url}
+                  placeholder="https://"
+                  onChange={(e) => updateTopVisualImage(i, e.target.value)}
+                />
+              </label>
+              <button
+                type="button"
+                style={dangerButtonStyle}
+                onClick={() =>
+                  setTopVisualImages((current) =>
+                    current.filter((_, j) => j !== i),
+                  )
+                }
+              >
+                {adminText(locale, 'topVisualRemoveImage')}
+              </button>
+            </div>
+          ))}
+          {topVisualImages.length <
+            (topVisualMode === 'scrub' ? MAX_TOP_VISUAL_IMAGES : 1) && (
+            <button
+              type="button"
+              style={{ ...secondaryButtonStyle, marginTop: 12 }}
+              onClick={() =>
+                setTopVisualImages((current) => [...current, ''])
+              }
+            >
+              {adminText(locale, 'topVisualAddImage')}
+            </button>
+          )}
+        </div>
+      </section>
+
+      <section style={{ marginTop: 32 }}>
+        <h2 style={sectionTitleStyle}>{adminText(locale, 'topBlocksLabel')}</h2>
+        <p style={noteTextStyle}>{adminText(locale, 'topBlocksNote')}</p>
+        <div style={{ ...cardStyle, marginTop: 12, padding: 24 }}>
+          <BlockEditor
+            blocks={topBlocks}
+            locale={locale}
+            pages={pageOptions}
+            onChange={setTopBlocks}
+          />
+        </div>
+      </section>
+
+      <section style={{ marginTop: 32 }}>
+        <h2 style={sectionTitleStyle}>{adminText(locale, 'sitePagesTitle')}</h2>
+        <p style={noteTextStyle}>{adminText(locale, 'sitePagesSectionNote')}</p>
+        <div style={{ marginTop: 12 }}>
+          <a
+            href={`/event-admin/${eventId}/site/pages`}
+            style={{
+              ...secondaryButtonStyle,
+              display: 'inline-block',
+              textDecoration: 'none',
+            }}
+          >
+            {adminText(locale, 'sitePagesLink')}
+          </a>
         </div>
       </section>
 

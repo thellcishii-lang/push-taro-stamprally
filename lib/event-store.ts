@@ -68,8 +68,10 @@ import {
   normalizeHeroImageUrl,
   normalizeSiteDescription,
   normalizeSiteIconUrl,
+  normalizeSiteBlocks,
   normalizeSiteNotes,
   normalizeThemeColor,
+  normalizeTopVisual,
   parseSiteSettings,
 } from './event-site';
 
@@ -223,9 +225,11 @@ export async function createEvent(input: CreateEventInput): Promise<EventConfig>
     siteDescription: '',
     gourmetDefinition: '',
     heroImageUrl: null,
+    topVisual: null,
     siteIconUrl: null,
     themeColor: null,
     siteNotes: [],
+    topBlocks: [],
     // トップ掲載も作成時点では無効・料金未設定（特設サイト編集画面で設定する）
     topPlacementEnabled: false,
     topPlacementPrice: null,
@@ -455,9 +459,11 @@ export type UpdateEventInput = Partial<
     | 'siteDescription'
     | 'gourmetDefinition'
     | 'heroImageUrl'
+    | 'topVisual'
     | 'siteIconUrl'
     | 'themeColor'
     | 'siteNotes'
+    | 'topBlocks'
     | 'topPlacementEnabled'
     | 'topPlacementPrice'
     | 'loginBonusEnabled'
@@ -557,6 +563,10 @@ export async function updateEvent(
     patch.heroImageUrl !== undefined
       ? normalizeHeroImageUrl(patch.heroImageUrl)
       : undefined;
+  const topVisual =
+    patch.topVisual !== undefined
+      ? normalizeTopVisual(patch.topVisual)
+      : undefined;
   const siteIconUrl =
     patch.siteIconUrl !== undefined
       ? normalizeSiteIconUrl(patch.siteIconUrl)
@@ -568,6 +578,10 @@ export async function updateEvent(
   const siteNotes =
     patch.siteNotes !== undefined
       ? normalizeSiteNotes(patch.siteNotes)
+      : undefined;
+  const topBlocks =
+    patch.topBlocks !== undefined
+      ? normalizeSiteBlocks(patch.topBlocks)
       : undefined;
   // トップ掲載の設定も検証・正規化してから保存する
   const topPlacementEnabled =
@@ -635,9 +649,11 @@ export async function updateEvent(
       ...(siteDescription !== undefined ? { siteDescription } : {}),
       ...(gourmetDefinition !== undefined ? { gourmetDefinition } : {}),
       ...(heroImageUrl !== undefined ? { heroImageUrl } : {}),
+      ...(topVisual !== undefined ? { topVisual } : {}),
       ...(siteIconUrl !== undefined ? { siteIconUrl } : {}),
       ...(themeColor !== undefined ? { themeColor } : {}),
       ...(siteNotes !== undefined ? { siteNotes } : {}),
+      ...(topBlocks !== undefined ? { topBlocks } : {}),
       ...(topPlacementEnabled !== undefined ? { topPlacementEnabled } : {}),
       ...(topPlacementPrice !== undefined ? { topPlacementPrice } : {}),
       ...(loginBonusEnabled !== undefined ? { loginBonusEnabled } : {}),

@@ -4,6 +4,7 @@
 import { NextResponse } from 'next/server';
 import { getEvent } from '@/lib/event-store';
 import { getEventSmsAuthEnabled } from '@/lib/event-member-auth';
+import { listSitePages } from '@/lib/event-site-pages';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,6 +21,9 @@ export async function GET(
   // これで電話入力フローと端末認証フローを出し分ける。画面に
   // 切り替え UI は無く、契約レコードの値がそのまま効く。
   const smsAuthEnabled = await getEventSmsAuthEnabled(event);
+  // 説明ページ（ルールページ等）は公開済みのものだけを、タグ表示の
+  // 可否つきで返す。本文は /api/events/{eventId}/site/pages/{pageId} で返す。
+  const sitePages = await listSitePages(eventId, { publishedOnly: true });
   return NextResponse.json({
     event: {
       name: event.name,
@@ -46,11 +50,25 @@ export async function GET(
       // ご当地グルメの定義（未設定は空文字）
       gourmetDefinition: event.gourmetDefinition,
       heroImageUrl: event.heroImageUrl,
+      // トップ画像の出し方（1枚／スクラブ・最大7枚）。未設定は null で、
+      // その間は heroImageUrl が従来どおり表示される。設定されている間は
+      // heroImageUrl より優先される（読み取り時に正規化済みの値）
+      topVisual: event.topVisual,
       // ヘッダーに表示する正方形アイコン（未設定は null）
       siteIconUrl: event.siteIconUrl,
       // テーマカラー（#rrggbb、未設定は null で表示側の既定色）
       themeColor: event.themeColor,
       siteNotes: event.siteNotes,
+      // トップの説明エリアに出すブロック列（リンクブロックを含む。
+      // 未設定のプロジェクトでは空配列で、トップは従来表示のまま）
+      topBlocks: event.topBlocks,
+      // 説明ページの一覧（公開済みのみ）。showTag が true のページは
+      // 特設サイトのトップにタグ（リンク）が出る
+      sitePages: sitePages.map((page) => ({
+        id: page.id,
+        title: page.title,
+        showTag: page.showTag,
+      })),
       // トップ掲載（先頭5枠）課金の設定。本家は enabled が false の間は
       // 各店の topFeatured を無視し、true の間は優先表示に使う。
       // 料金は店舗ページの申込表示にも使う（未設定は null）。
