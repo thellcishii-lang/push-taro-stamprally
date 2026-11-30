@@ -135,6 +135,60 @@ describe('PUT /api/events/[eventId]/site-settings', () => {
     expect(body.topVisual).toBeNull();
   });
 
+  it('トップの説明ブロック（リンク含む）を正規化して保存し、そのまま返す（往復）', async () => {
+    const response = await callPut({
+      siteDescription: '紹介文',
+      heroImageUrl: null,
+      siteIconUrl: null,
+      siteNotes: [],
+      topBlocks: [
+        { type: 'text', text: ' 説明文 ' },
+        { type: 'link', label: 'ルールはこちら', pageId: 'page-1' },
+        { type: 'link', label: '公式サイト', url: 'https://example.com/' },
+      ],
+      topPlacementEnabled: false,
+      topPlacementPrice: null,
+    });
+    expect(response.status).toBe(200);
+    expect(mocks.updateEvent).toHaveBeenCalledWith(
+      EVENT_ID,
+      expect.objectContaining({
+        topBlocks: [
+          { type: 'text', text: '説明文' },
+          { type: 'link', label: 'ルールはこちら', pageId: 'page-1' },
+          { type: 'link', label: '公式サイト', url: 'https://example.com/' },
+        ],
+      }),
+    );
+    const body = await response.json();
+    expect(body.topBlocks).toEqual([
+      { type: 'text', text: '説明文' },
+      { type: 'link', label: 'ルールはこちら', pageId: 'page-1' },
+      { type: 'link', label: '公式サイト', url: 'https://example.com/' },
+    ]);
+  });
+
+  it('リンクブロックのリンク先が両方あると 400 で、保存しない', async () => {
+    const response = await callPut({
+      siteDescription: '',
+      heroImageUrl: null,
+      siteIconUrl: null,
+      siteNotes: [],
+      topBlocks: [
+        {
+          type: 'link',
+          label: 'リンク',
+          pageId: 'page-1',
+          url: 'https://example.com/',
+        },
+      ],
+      topPlacementEnabled: false,
+      topPlacementPrice: null,
+    });
+    expect(response.status).toBe(400);
+    expect(mocks.updateEvent).not.toHaveBeenCalled();
+  });
+
   it('トップ画像が8枚なら 400 で、保存しない', async () => {
     const response = await callPut({
       siteDescription: '',
