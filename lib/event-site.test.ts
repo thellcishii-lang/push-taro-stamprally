@@ -9,12 +9,14 @@ import {
   normalizeSiteIconUrl,
   normalizeSiteNotes,
   normalizeThemeColor,
+  normalizeTopVisual,
   parseGourmetDefinition,
   parseHeroImageUrl,
   parseSiteIconUrl,
   parseSiteNotes,
   parseThemeColor,
   parseSiteSettings,
+  parseTopVisual,
   siteImageStoragePath,
 } from './event-site';
 
@@ -219,6 +221,7 @@ describe('parseSiteSettings', () => {
       siteDescription: '',
       gourmetDefinition: '',
       heroImageUrl: null,
+      topVisual: null,
       siteIconUrl: null,
       themeColor: null,
       siteNotes: [],
@@ -227,6 +230,7 @@ describe('parseSiteSettings', () => {
       siteDescription: '',
       gourmetDefinition: '',
       heroImageUrl: null,
+      topVisual: null,
       siteIconUrl: null,
       themeColor: null,
       siteNotes: [],
@@ -239,6 +243,10 @@ describe('parseSiteSettings', () => {
         siteDescription: '紹介文',
         gourmetDefinition: '地元産野菜を使うこと。\n味噌ベースのルー。',
         heroImageUrl: 'https://example.com/hero.jpg',
+        topVisual: {
+          mode: 'scrub',
+          images: ['https://example.com/a.jpg', 'https://example.com/b.jpg'],
+        },
         siteIconUrl: 'https://example.com/icon.png',
         themeColor: '#DD5E22',
         siteNotes: [{ title: '題', body: '本文' }],
@@ -247,10 +255,102 @@ describe('parseSiteSettings', () => {
       siteDescription: '紹介文',
       gourmetDefinition: '地元産野菜を使うこと。\n味噌ベースのルー。',
       heroImageUrl: 'https://example.com/hero.jpg',
+      topVisual: {
+        mode: 'scrub',
+        images: ['https://example.com/a.jpg', 'https://example.com/b.jpg'],
+      },
       siteIconUrl: 'https://example.com/icon.png',
       themeColor: '#dd5e22',
       siteNotes: [{ title: '題', body: '本文' }],
     });
+  });
+});
+
+describe('normalizeTopVisual', () => {
+  it('treats missing or null as unset', () => {
+    expect(normalizeTopVisual(undefined)).toBeNull();
+    expect(normalizeTopVisual(null)).toBeNull();
+  });
+
+  it('drops blank rows and falls back to unset when nothing remains', () => {
+    expect(
+      normalizeTopVisual({ mode: 'scrub', images: ['', '  '] }),
+    ).toBeNull();
+    expect(normalizeTopVisual({ mode: 'single', images: [] })).toBeNull();
+  });
+
+  it('keeps mode and trims URLs', () => {
+    expect(
+      normalizeTopVisual({
+        mode: 'scrub',
+        images: [' https://example.com/a.jpg ', '', 'https://example.com/b.jpg'],
+      }),
+    ).toEqual({
+      mode: 'scrub',
+      images: ['https://example.com/a.jpg', 'https://example.com/b.jpg'],
+    });
+    expect(
+      normalizeTopVisual({ images: ['https://example.com/a.jpg'] }),
+    ).toEqual({ mode: 'single', images: ['https://example.com/a.jpg'] });
+  });
+
+  it('rejects invalid mode, non-https URLs and more than 7 images', () => {
+    expect(() =>
+      normalizeTopVisual({ mode: 'fade', images: ['https://example.com/a.jpg'] }),
+    ).toThrow();
+    expect(() =>
+      normalizeTopVisual({ mode: 'single', images: ['http://example.com/a.jpg'] }),
+    ).toThrow();
+    expect(() =>
+      normalizeTopVisual({
+        mode: 'scrub',
+        images: Array.from(
+          { length: 8 },
+          (_, i) => `https://example.com/${i}.jpg`,
+        ),
+      }),
+    ).toThrow();
+    expect(() => normalizeTopVisual('scrub')).toThrow();
+  });
+});
+
+describe('parseTopVisual', () => {
+  it('returns null for anything unusable', () => {
+    expect(parseTopVisual(undefined)).toBeNull();
+    expect(parseTopVisual(null)).toBeNull();
+    expect(parseTopVisual({ mode: 'scrub' })).toBeNull();
+    expect(parseTopVisual({ mode: 'scrub', images: [] })).toBeNull();
+    expect(
+      parseTopVisual({ mode: 'scrub', images: ['http://example.com/a.jpg'] }),
+    ).toBeNull();
+  });
+
+  it('drops invalid URLs, caps at 7 and defaults the mode to single', () => {
+    expect(
+      parseTopVisual({
+        mode: 'scrub',
+        images: [
+          'https://example.com/a.jpg',
+          'not-a-url',
+          ...Array.from(
+            { length: 8 },
+            (_, i) => `https://example.com/${i}.jpg`,
+          ),
+        ],
+      }),
+    ).toEqual({
+      mode: 'scrub',
+      images: [
+        'https://example.com/a.jpg',
+        ...Array.from(
+          { length: 6 },
+          (_, i) => `https://example.com/${i}.jpg`,
+        ),
+      ],
+    });
+    expect(
+      parseTopVisual({ images: ['https://example.com/a.jpg'] }),
+    ).toEqual({ mode: 'single', images: ['https://example.com/a.jpg'] });
   });
 });
 
