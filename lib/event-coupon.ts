@@ -883,6 +883,119 @@ export async function getCoupon(
   return mapCoupon(doc.id, doc.data()!);
 }
 
+export interface UpdateCouponInput {
+  title?: string;
+  description?: string;
+  keywords?: string[];
+  /** 公開するかどうか（active フラグ）。 */
+  active?: boolean;
+  /** 取得できる期間の開始日（'YYYY-MM-DD'）。null は制限なし */
+  claimFrom?: string | null;
+  /** 取得できる期間の終了日（'YYYY-MM-DD'）。null は制限なし */
+  claimUntil?: string | null;
+  /** 使える期間の開始日（'YYYY-MM-DD'）。null は制限なし */
+  useFrom?: string | null;
+  /** 使える期間の終了日（'YYYY-MM-DD'）。null は制限なし */
+  useUntil?: string | null;
+}
+
+/**
+ * クーポンの編集（AI編集 API 用に追加。管理画面には従来クーポン編集
+ * 自体が無い）。タイトル・説明を変えた場合は翻訳を作り直す
+ * （createCoupon と同じ作法）。取得・使用期間は未指定の項目を現在値で
+ * 埋めてから、作成時と同じ検証（normalizeCouponWindows）を通す。
+ * 参加店の付け替えは扱わない。無ければ null を返す。
+ *
+ * 公開（active=true）への切り替えは、主催者の操作として扱う:
+ * - 発行手数料の支払い待ち（paymentPending）の間は公開できない
+ * - 却下済み（approvalStatus='rejected'）は公開できない
+ * - 承認待ち（'pending'）の参加店クーポンは、公開操作が承認を兼ねる
+ */
+export async function updateCoupon(
+  eventId: string,
+  couponId: string,
+  input: UpdateCouponInput,
+): Promise<EventCoupon | null> {
+  const existing = await getCoupon(eventId, couponId);
+  if (!existing) return null;
+
+  const title =
+    input.title !== undefined ? input.title.trim() : existing.title;
+  if (!title) throw new Error('クーポンのタイトルが必要です');
+  const description =
+    input.description !== undefined
+      ? input.description.trim()
+      : existing.description;
+  const keywords =
+    input.keywords !== undefined
+      ? input.keywords.map((k) => k.trim()).filter(Boolean)
+      : existing.keywords;
+  const windows = normalizeCouponWindows({
+    claimFrom:
+      input.claimFrom !== undefined ? input.claimFrom : existing.claimFrom,
+    claimUntil:
+      input.claimUntil !== undefined ? input.claimUntil : existing.claimUntil,
+    useFrom: input.useFrom !== undefined ? input.useFrom : existing.useFrom,
+    useUntil:
+      input.useUntil !== undefined ? input.useUntil : existing.useUntil,
+  });
+
+  let active = existing.active;
+  let approvalStatus = existing.approvalStatus;
+  if (input.active !== undefined && input.active !== existing.active) {
+    if (input.active) {
+      if (existing.paymentPending) {
+        throw new Error(
+          '発行手数料の支払い待ちのクーポンは公開できません。支払いの確認が済んでから公開してください',
+        );
+      }
+      if (existing.approvalStatus === 'rejected') {
+        throw new Error(
+          '却下されたクーポンは公開できません。管理画面で内容を確認してください',
+        );
+      }
+      approvalStatus = 'approved';
+      active = true;
+    } else {
+      active = false;
+    }
+  }
+
+  const titleChanged = title !== existing.title;
+  const descriptionChanged = description !== existing.description;
+  const [titleI18n, descriptionI18n] = await Promise.all([
+    titleChanged ? translateText(title) : Promise.resolve(existing.titleI18n),
+    descriptionChanged
+      ? translateText(description)
+      : Promise.resolve(existing.descriptionI18n),
+  ]);
+
+  const updated: EventCoupon = {
+    ...existing,
+    title,
+    description,
+    titleI18n,
+    descriptionI18n,
+    keywords,
+    active,
+    approvalStatus,
+    ...windows,
+  };
+  await couponsRef(eventId)
+    .doc(couponId)
+    .update({
+      title,
+      description,
+      titleI18n,
+      descriptionI18n,
+      keywords,
+      active,
+      approvalStatus,
+      ...windows,
+    });
+  return updated;
+}
+
 /**
  * 支払い待ちクーポンの支払いを確定する（発行手数料の支払い確認後に呼ぶ）。
  * 支払い待ちでなくなるが、公開（active）になるのは主催者承認も済んだ

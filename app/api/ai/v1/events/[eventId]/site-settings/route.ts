@@ -1,0 +1,135 @@
+// app/api/ai/v1/events/[eventId]/site-settings/route.ts
+// AI編集: 特設サイト設定（表示内容）の取得・更新。
+// 検証・保存は管理画面の API とまったく同じ経路
+// （lib/event-site.ts の項目別 normalize → updateEvent）を通す。
+// AI が扱うのは表示内容だけ（紹介文・グルメ定義・ヒーロー画像・
+// トップ画像・アイコン・テーマカラー・お知らせ・トップブロック）。
+// 広告・トップ掲載・各種料金などの課金まわりは扱わない。
+// 省略した項目は現在値を維持する（部分更新で他の表示が消えないように）。
+import { NextResponse } from 'next/server';
+import { db } from '@/lib/firebase-admin';
+import { requireAiEditKey } from '@/lib/event-auth';
+import { updateEvent } from '@/lib/event-store';
+import {
+  normalizeGourmetDefinition,
+  normalizeHeroImageUrl,
+  normalizeSiteDescription,
+  normalizeSiteIconUrl,
+  normalizeSiteBlocks,
+  normalizeSiteNotes,
+  normalizeThemeColor,
+  normalizeTopVisual,
+  type SiteSettings,
+} from '@/lib/event-site';
+import {
+  pickAiSiteSettings,
+  recordAiEditLog,
+  summarizeSiteSettingsDiff,
+} from '@/lib/event-ai-edit';
+
+export const dynamic = 'force-dynamic';
+
+export async function GET(
+  request: Request,
+  { params }: { params: Promise<{ eventId: string }> },
+) {
+  const { eventId } = await params;
+  const guard = await requireAiEditKey(request, eventId);
+  if ('error' in guard) return guard.error;
+  return NextResponse.json({
+    siteSettings: pickAiSiteSettings(guard.event),
+  });
+}
+
+export async function PUT(
+  request: Request,
+  { params }: { params: Promise<{ eventId: string }> },
+) {
+  const { eventId } = await params;
+  const guard = await requireAiEditKey(request, eventId);
+  if ('error' in guard) return guard.error;
+
+  let body: Record<string, unknown>;
+  try {
+    body = (await request.json()) as Record<string, unknown>;
+  } catch {
+    return NextResponse.json(
+      { error: 'リクエスト形式が不正です。JSONで送ってください。' },
+      { status: 400 },
+    );
+  }
+
+  const current = pickAiSiteSettings(guard.event);
+  // 省略した項目は現在値を維持してから、管理画面と同じ検証を通す。
+  const merged: Record<string, unknown> = {
+    siteDescription:
+      body.siteDescription !== undefined
+        ? body.siteDescription
+        : current.siteDescription,
+    gourmetDefinition:
+      body.gourmetDefinition !== undefined
+        ? body.gourmetDefinition
+        : current.gourmetDefinition,
+    heroImageUrl:
+      body.heroImageUrl !== undefined ? body.heroImageUrl : current.heroImageUrl,
+    topVisual:
+      body.topVisual !== undefined ? body.topVisual : current.topVisual,
+    siteIconUrl:
+      body.siteIconUrl !== undefined ? body.siteIconUrl : current.siteIconUrl,
+    themeColor:
+      body.themeColor !== undefined ? body.themeColor : current.themeColor,
+    siteNotes:
+      body.siteNotes !== undefined ? body.siteNotes : current.siteNotes,
+    topBlocks:
+      body.topBlocks !== undefined ? body.topBlocks : current.topBlocks,
+  };
+
+  let next: SiteSettings;
+  try {
+    next = {
+      siteDescription: normalizeSiteDescription(merged.siteDescription),
+      gourmetDefinition: normalizeGourmetDefinition(merged.gourmetDefinition),
+      heroImageUrl: normalizeHeroImageUrl(merged.heroImageUrl),
+      topVisual: normalizeTopVisual(merged.topVisual),
+      siteIconUrl: normalizeSiteIconUrl(merged.siteIconUrl),
+      themeColor: normalizeThemeColor(merged.themeColor),
+      siteNotes: normalizeSiteNotes(merged.siteNotes),
+      topBlocks: normalizeSiteBlocks(merged.topBlocks),
+    };
+  } catch (error) {
+    return NextResponse.json(
+      {
+        error:
+          error instanceof Error
+            ? error.message
+            : '入力内容が不正です。内容を直して再送してください。',
+      },
+      { status: 400 },
+    );
+  }
+
+  const changes = summarizeSiteSettingsDiff(current, next);
+
+  try {
+    await updateEvent(eventId, next);
+  } catch (error) {
+    console.error('[ai/site-settings] 保存に失敗:', error);
+    return NextResponse.json(
+      { error: '特設サイト設定の保存に失敗しました。時間をおいて再試行してください。' },
+      { status: 500 },
+    );
+  }
+
+  const summary =
+    changes.length > 0
+      ? changes.join('／')
+      : 'サイト設定に変更はありませんでした';
+  await recordAiEditLog(db, eventId, {
+    keyId: guard.keyId,
+    keyLabel: guard.keyLabel,
+    action: 'update',
+    target: 'site-settings',
+    summary,
+  });
+  return NextResponse.json({ siteSettings: next, summary });
+}
