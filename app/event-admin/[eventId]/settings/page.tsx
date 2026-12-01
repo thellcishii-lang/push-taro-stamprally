@@ -46,6 +46,7 @@ import { AdminNav } from '../AdminNav';
 import { getDownloadURL, ref as storageRef, uploadBytes } from 'firebase/storage';
 import { useDropzone } from 'react-dropzone';
 import { VisitorQr } from '@/components/VisitorQr';
+import { AiEditSection } from './AiEditSection';
 
 interface InfoPdf {
   id: string;
@@ -1184,6 +1185,10 @@ export default function EventSettingsAdminPage() {
           </div>
         </section>
       )}
+      <section style={{ marginTop: 32 }}>
+        <h2 style={sectionTitleStyle}>{adminText(locale, 'aiEditTitle')}</h2>
+        <AiEditSection eventId={eventId} locale={locale} callApi={callApi} />
+      </section>
     </AdminShell>
   );
 }

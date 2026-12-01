@@ -1,0 +1,58 @@
+// app/api/ai/v1/events/[eventId]/route.ts
+// AI編集: プロジェクトの現状まとめ（読み取り専用）。
+// AI が編集を始める前に、プロジェクトの状態・サイト設定（表示内容）・
+// 各コンテンツの件数と、参加店（クーポン作成時に exhibitorId が要る）の
+// 一覧を1回で把握するための入口。
+import { NextResponse } from 'next/server';
+import { requireAiEditKey } from '@/lib/event-auth';
+import { listExhibitors, listCoupons } from '@/lib/event-coupon';
+import { listSitePages } from '@/lib/event-site-pages';
+import { listCampaigns } from '@/lib/event-push';
+import { pickAiSiteSettings } from '@/lib/event-ai-edit';
+
+export const dynamic = 'force-dynamic';
+
+export async function GET(
+  request: Request,
+  { params }: { params: Promise<{ eventId: string }> },
+) {
+  const { eventId } = await params;
+  const guard = await requireAiEditKey(request, eventId);
+  if ('error' in guard) return guard.error;
+  const event = guard.event;
+
+  const [exhibitors, coupons, pages, campaigns] = await Promise.all([
+    listExhibitors(eventId),
+    listCoupons(eventId),
+    listSitePages(eventId),
+    listCampaigns(eventId),
+  ]);
+
+  return NextResponse.json({
+    event: {
+      id: event.id,
+      name: event.name,
+      status: event.status,
+      startDate: event.startDate,
+      endDate: event.endDate,
+      defaultLocale: event.defaultLocale,
+      couponCap: event.couponCap,
+      portalEnabled: event.portalEnabled,
+    },
+    siteSettings: pickAiSiteSettings(event),
+    counts: {
+      exhibitors: exhibitors.length,
+      coupons: coupons.length,
+      sitePages: pages.length,
+      notices: event.siteNotes.length,
+      pushScheduled: campaigns.filter((c) => c.status === 'scheduled').length,
+      pushDrafts: campaigns.filter((c) => c.status === 'draft').length,
+      pushSent: campaigns.filter((c) => c.status === 'sent').length,
+    },
+    exhibitors: exhibitors.map((exhibitor) => ({
+      id: exhibitor.id,
+      name: exhibitor.name,
+      kind: exhibitor.kind,
+    })),
+  });
+}

@@ -35,7 +35,11 @@ export type CampaignStatus =
   | 'sending'
   | 'sent'
   | 'failed'
-  | 'cancelled';
+  | 'cancelled'
+  // AI編集の下書き（送信も予約もされていない下書き）。
+  // tick は status='scheduled' のものだけを送るため、下書きは
+  // 予約に変えない限り送信されない。
+  | 'draft';
 
 /** 配信に添付できる宣伝ファイルの種別。 */
 export type CampaignAttachmentType = 'pdf' | 'image';
@@ -252,13 +256,19 @@ export async function createCampaignRecord(
     title: string;
     body: string;
     kind: CampaignKind;
-    scheduledAt: string;
+    /** 予約時刻。draft の場合は null（予約なし） */
+    scheduledAt: string | null;
     /** イベント所有者の uid（添付パスの所有者検証に使う） */
     ownerUid: string;
     /** 宣伝ファイルの添付（任意、未検証の値でもよい） */
     attachment?: unknown;
     /** 添付するクーポンの ID（任意） */
     couponId?: string | null;
+    /**
+     * 下書きとして作る（AI編集用）。true の場合は status='draft' で
+     * 保存し、tick の送信対象にならない。既定は予約（'scheduled'）。
+     */
+    draft?: boolean;
   },
 ): Promise<EventCampaign> {
   const title = input.title.trim();
@@ -279,7 +289,7 @@ export async function createCampaignRecord(
     titleI18n,
     bodyI18n,
     kind: input.kind,
-    status: 'scheduled',
+    status: input.draft ? 'draft' : 'scheduled',
     scheduledAt: input.scheduledAt,
     sentAt: null,
     sentCount: null,

@@ -1,0 +1,87 @@
+// lib/event-ai-edit-guide.ts
+// AI編集の「AI向け接続ガイド」の本文を組み立てる純粋関数。
+//
+// 主催者は自分の AI に「このURLを読んで接続して」と渡すだけ。
+// ガイドは公開ページ（/ai-edit-guide）で text/plain の Markdown として
+// 配る。キー自体は載せない（キーは主催者が別途 AI に渡す）。
+// AI取説（機種別マニュアル）と同じ渡し方。
+
+/** AI側 API のエンドポイント一覧を origin とプロジェクトIDから組み立てる。 */
+export function aiEditEndpoints(origin: string, eventId: string) {
+  const base = `${origin.replace(/\/+$/, '')}/api/ai/v1/events/${encodeURIComponent(eventId)}`;
+  return {
+    summary: base,
+    siteSettings: `${base}/site-settings`,
+    notices: `${base}/notices`,
+    notice: `${base}/notices/{noticeId}`,
+    sitePages: `${base}/site-pages`,
+    sitePage: `${base}/site-pages/{pageId}`,
+    coupons: `${base}/coupons`,
+    coupon: `${base}/coupons/{couponId}`,
+    push: `${base}/push`,
+  };
+}
+
+/**
+ * 接続ガイドの本文（Markdown）。
+ * eventId は主催者のプロジェクトに置き換えて使うプレースホルダ入りの
+ * 汎用版。origin はこのアプリの公開オリジン。
+ */
+export function buildAiEditGuide(origin: string): string {
+  const root = origin.replace(/\/+$/, '');
+  const ep = aiEditEndpoints(root, '{eventId}');
+  return `# Push-taro スタンプラリー「AI編集」接続ガイド
+
+このガイドは、Push-taro スタンプラリーの主催者から編集を頼まれた AI のためのものです。
+主催者の代わりに、管理画面で行う編集（特設サイトの設定・お知らせ・説明ページ・
+クーポン・プッシュの下書きと予約）を API で行えます。
+
+## 接続方法
+
+- すべてのリクエストに、ヘッダ \`X-AI-Key: ＜主催者から受け取ったAI編集キー＞\` を付けてください。
+- URL の \`{eventId}\` は、主催者のプロジェクトIDに置き換えてください（主催者に確認してください）。
+- リクエスト・レスポンスは JSON です（このガイドだけはテキストです）。
+- まずは現状まとめ（GET ${ep.summary}）を取得して、プロジェクトの状態と各コンテンツの件数、参加店の一覧を把握してから編集してください。
+
+## できること（エンドポイント）
+
+| 操作 | メソッドとURL |
+|---|---|
+| プロジェクトの現状まとめ | GET ${ep.summary} |
+| サイト設定（表示内容）の取得・更新 | GET / PUT ${ep.siteSettings} |
+| お知らせの取得・追加 | GET / POST ${ep.notices} |
+| お知らせの変更 | PUT ${ep.notice} |
+| 説明ページの取得・作成 | GET / POST ${ep.sitePages} |
+| 説明ページの取得・変更 | GET / PUT ${ep.sitePage} |
+| クーポンの取得・作成 | GET / POST ${ep.coupons} |
+| クーポンの変更・公開/非公開 | PUT ${ep.coupon} |
+| プッシュの下書き・予約の取得・作成 | GET / POST ${ep.push} |
+
+## 編集のしかた（対象ごとの注意）
+
+- **サイト設定（site-settings）**: 特設サイトの表示内容です。項目は \`siteDescription\`（紹介文・300字まで）、\`gourmetDefinition\`（ご当地グルメの定義・1000字まで）、\`heroImageUrl\`（ヒーロー画像URL・httpsのみ）、\`topVisual\`（トップ画像の出し方 \`{ "mode": "single" | "scrub", "images": [URL…] }\`・最大7枚・httpsのみ。未設定は null）、\`siteIconUrl\`（アイコン画像URL）、\`themeColor\`（テーマカラー \`#RRGGBB\`。未設定は null）、\`siteNotes\`（お知らせ・下記）、\`topBlocks\`（トップの説明ブロック）です。**省略した項目は現在値を維持します。** 広告・トップ掲載・各種料金などの課金まわりはこの API では扱えません。
+- **お知らせ（notices）**: 特設サイトに表示する追加事項です。1件は \`{ "title": "見出し", "body": "本文" }\` の形（タイトル50字・本文500字まで、最大5件）。id は並び順の番号（0始まり）で、PUT の変更に使います。
+- **説明ページ（site-pages）**: \`{ "title", "topImageUrl", "blocks", "published", "showTag", "sortOrder" }\`。blocks は管理画面と同じ形式（text / heading-text / image / text-image / images-row / link）です。迷ったら先に GET で既存ページの形を確認してください。\`topBlocks\`（サイト設定）も同じブロック形式です。
+- **クーポン（coupons）**: 作成には \`exhibitorId\` が必要です。現状まとめの \`exhibitors\` から、種類（kind）が \`shop\` の参加店を選んでください（スポット・協賛には作れません）。**作成したクーポンは、その場で公開（active）になります**（下の確認ルールを守ってください）。PUT で \`active: false\` にすると非公開にできます。取得・使用の期間も指定できます（\`claimFrom\` / \`claimUntil\` = 取得できる期間、\`useFrom\` / \`useUntil\` = 使える期間。いずれも \`YYYY-MM-DD\`、null は制限なし）。
+- **プッシュ（push）**: POST に \`scheduledAt\`（JST の \`YYYY-MM-DDTHH:MM\`、分単位で指定可・未来の時刻）を付けると予約配信になり、時刻になると自動で送信されます。付けない場合は「下書き」として保存され、送信されません。\`couponId\` を付けるとクーポンを添付できます（クーポン一覧で id を確認してください）。**即時送信はできません。**
+
+## 必ず守る確認ルール
+
+1. **クーポンを作成・公開する前に、内容（参加店・タイトル・説明）を主催者に提示して、確認を取ってください。** 作成したクーポンはそのまま参加者に公開されます。
+2. **プッシュの予約をセットする前に、文面と配信時刻を主催者に提示して、確認を取ってください。** 予約は時刻になると自動で送信され、取り消しは管理画面でしかできません。
+3. 削除はできません（お知らせ・ページ・クーポンの削除は主催者が管理画面で行います）。削除を頼まれたら、その旨を主催者に伝えてください。
+4. 課金・オプション・契約まわり、広告の承認、参加店のアカウントまわり、チェックポイント・スタンプ・特典（スタンプ達成特典やログインボーナス）・レビュー・ランキング・SNS投稿キューの設定は扱えません。頼まれたら管理画面を案内してください。
+
+## レスポンスとエラー
+
+- 成功レスポンスには \`summary\`（変更内容の要約）が入っています。作業の報告を主催者にするときは、この要約を使ってください。
+- エラーは理由が文章で返ります（\`error\` 項目）。読んで内容を直し、再送してください。同じエラーを繰り返さないでください。
+- 401 の場合はキーが失効している可能性があります。再送を繰り返さず、主催者に管理画面でキーの状態を確認してもらってください。
+- 429 の場合は利用回数の上限です。レスポンスの \`retryAfterSeconds\` 秒待ってから再試行してください。
+
+## セキュリティ
+
+- AI編集キーは他人に教えないでください。漏れた可能性がある場合は、主催者が管理画面からキーを失効して新しいキーを発行します。
+- キーはこのプロジェクトにだけ効きます。他のプロジェクトの編集を頼まれたら、そのプロジェクト用のキーを別途受け取ってください。
+`;
+}
