@@ -74,6 +74,11 @@ import {
   normalizeTopVisual,
   parseSiteSettings,
 } from './event-site';
+import {
+  normalizeCustomDomainMirrorHostname,
+  normalizeCustomDomainMirrorStatus,
+  parseCustomDomainMirror,
+} from './custom-domain';
 
 const EVENTS_COLLECTION = 'events';
 
@@ -114,6 +119,8 @@ function toEventConfig(id: string, data: FirebaseFirestore.DocumentData): EventC
     links: parseEventLinks(data.links),
     // 特設サイトの表示内容も導入前のイベントには項目自体が無いため既定値に倒す
     ...parseSiteSettings(data),
+    // 独自ドメインの表示用ミラーも導入前のイベントには項目が無いため null に倒す
+    ...parseCustomDomainMirror(data),
     // トップ掲載の設定も導入前のイベントには項目が無いため既定値に倒す
     topPlacementEnabled: parseTopPlacementEnabled(data.topPlacementEnabled),
     topPlacementPrice: parseTopPlacementPrice(data.topPlacementPrice),
@@ -230,6 +237,9 @@ export async function createEvent(input: CreateEventInput): Promise<EventConfig>
     themeColor: null,
     siteNotes: [],
     topBlocks: [],
+    // 独自ドメインは未申請で始める（特設サイト編集画面から申請する）
+    customDomain: null,
+    customDomainStatus: null,
     // トップ掲載も作成時点では無効・料金未設定（特設サイト編集画面で設定する）
     topPlacementEnabled: false,
     topPlacementPrice: null,
@@ -464,6 +474,8 @@ export type UpdateEventInput = Partial<
     | 'themeColor'
     | 'siteNotes'
     | 'topBlocks'
+    | 'customDomain'
+    | 'customDomainStatus'
     | 'topPlacementEnabled'
     | 'topPlacementPrice'
     | 'loginBonusEnabled'
@@ -583,6 +595,15 @@ export async function updateEvent(
     patch.topBlocks !== undefined
       ? normalizeSiteBlocks(patch.topBlocks)
       : undefined;
+  // 独自ドメインの表示用ミラーも正規化してから保存する（正は本家レジストリ）
+  const customDomain =
+    patch.customDomain !== undefined
+      ? normalizeCustomDomainMirrorHostname(patch.customDomain)
+      : undefined;
+  const customDomainStatus =
+    patch.customDomainStatus !== undefined
+      ? normalizeCustomDomainMirrorStatus(patch.customDomainStatus)
+      : undefined;
   // トップ掲載の設定も検証・正規化してから保存する
   const topPlacementEnabled =
     patch.topPlacementEnabled !== undefined
@@ -654,6 +675,8 @@ export async function updateEvent(
       ...(themeColor !== undefined ? { themeColor } : {}),
       ...(siteNotes !== undefined ? { siteNotes } : {}),
       ...(topBlocks !== undefined ? { topBlocks } : {}),
+      ...(customDomain !== undefined ? { customDomain } : {}),
+      ...(customDomainStatus !== undefined ? { customDomainStatus } : {}),
       ...(topPlacementEnabled !== undefined ? { topPlacementEnabled } : {}),
       ...(topPlacementPrice !== undefined ? { topPlacementPrice } : {}),
       ...(loginBonusEnabled !== undefined ? { loginBonusEnabled } : {}),

@@ -39,6 +39,7 @@ import { AdminShell } from '@/components/AdminShell';
 import { CapWarningBanner } from '@/components/CapWarningBanner';
 import { AdminNav } from '../AdminNav';
 import { BlockEditor, type BlockEditorPageOption } from './BlockEditor';
+import { CustomDomainSection } from './CustomDomainSection';
 import { specialSiteUrl } from '@/lib/special-site';
 import { eventShopApplyUrl } from '@/lib/app-origin';
 import {
@@ -1178,6 +1179,12 @@ export default function SiteEditAdminPage() {
         </button>
         {saveMessage && <p style={adminFeedbackStyle}>{saveMessage}</p>}
       </div>
+
+      <CustomDomainSection
+        eventId={eventId}
+        locale={locale}
+        callApi={callApi}
+      />
     </AdminShell>
   );
 }
