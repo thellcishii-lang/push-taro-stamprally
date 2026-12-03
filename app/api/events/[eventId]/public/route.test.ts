@@ -50,6 +50,10 @@ function eventWith(partial: Record<string, unknown>) {
     topPlacementPrice: null,
     stampRewardType: 'free-dish',
     stampBenefitText: '',
+    siteLegalTermsText: null,
+    siteLegalPrivacyText: null,
+    siteLegalFaqItems: null,
+    siteLegalTokusho: null,
     ...partial,
   };
 }
@@ -213,6 +217,49 @@ describe('GET /api/events/[eventId]/public', () => {
       params: Promise.resolve({ eventId: EVENT_ID }),
     });
     expect(response.status).toBe(404);
+  });
+
+  it('siteLegal は未設定の項目を null のまま返す（本家デフォルトを使う契約）', async () => {
+    mocks.getEvent.mockResolvedValue(eventWith({}));
+    const response = await GET(new Request('http://localhost'), {
+      params: Promise.resolve({ eventId: EVENT_ID }),
+    });
+    const data = await response.json();
+    expect(data.event.siteLegal).toEqual({
+      termsText: null,
+      privacyText: null,
+      faqItems: null,
+      tokusho: null,
+    });
+  });
+
+  it('siteLegal は主催者が保存した値をそのまま返す', async () => {
+    const tokusho = {
+      businessName: '森里村観光協会',
+      representativeName: '山田太郎',
+      address: '埼玉県飯能市森里1-1',
+      phone: '042-000-0000',
+      email: 'info@example.com',
+      additionalNote: null,
+    };
+    mocks.getEvent.mockResolvedValue(
+      eventWith({
+        siteLegalTermsText: '独自の規約',
+        siteLegalPrivacyText: '独自のポリシー',
+        siteLegalFaqItems: [{ q: '質問', a: '回答' }],
+        siteLegalTokusho: tokusho,
+      }),
+    );
+    const response = await GET(new Request('http://localhost'), {
+      params: Promise.resolve({ eventId: EVENT_ID }),
+    });
+    const data = await response.json();
+    expect(data.event.siteLegal).toEqual({
+      termsText: '独自の規約',
+      privacyText: '独自のポリシー',
+      faqItems: [{ q: '質問', a: '回答' }],
+      tokusho,
+    });
   });
 
   it('smsAuthEnabled は契約のスイッチを反映する（既定は false = 端末認証）', async () => {
