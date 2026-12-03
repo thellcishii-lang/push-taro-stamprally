@@ -39,6 +39,8 @@ function eventWith(status: EventConfig['status']): EventConfig {
     siteLegalPrivacyText: null,
     siteLegalFaqItems: null,
     siteLegalTokusho: null,
+    customDomain: null,
+    customDomainStatus: null,
     topPlacementEnabled: false,
     topPlacementPrice: null,
     loginBonusEnabled: false,
