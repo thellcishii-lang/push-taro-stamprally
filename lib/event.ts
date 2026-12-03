@@ -10,6 +10,7 @@
 import type { Locale } from './i18n';
 import type { SiteBlock, SiteNote, SiteTopVisual } from './event-site';
 import type { SiteLegalFaqItem, SiteLegalTokusho } from './event-site-legal';
+import type { CustomDomainStatus } from './custom-domain';
 
 /** 日次リセットの方式。プロジェクトごとに選択する。 */
 export type EventResetMode =
@@ -234,6 +235,20 @@ export interface EventConfig {
    * 未設定は null（表記なし）。読み取り時は不完全な保存値も null に倒す。
    */
   siteLegalTokusho: SiteLegalTokusho | null;
+  /**
+   * 特設サイトの独自ドメイン（本家レジストリの表示用ミラー）。正は本家
+   * Firestore の customDomains/{hostname} で、ここはコンソールの表示用に
+   * 申請したホスト名を保持する。未申請は null。導入前に作られた
+   * プロジェクトには項目自体が無いため、読み取り時は null に倒す
+   * （検証・正規化は lib/custom-domain.ts）。
+   */
+  customDomain: string | null;
+  /**
+   * 独自ドメインの状態ミラー（pending / active / disabled）。未申請は
+   * null。状態の正は本家レジストリで、コンソール表示時に本家へ
+   * 照会して追随する。
+   */
+  customDomainStatus: CustomDomainStatus | null;
   /**
    * 特設サイトのトップ掲載（先頭5枠）課金を有効にするか。主催者が
    * 特設サイト編集画面で設定する。既定オフ。オンの間、参加店は

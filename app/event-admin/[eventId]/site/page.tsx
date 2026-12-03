@@ -42,6 +42,7 @@ import { CapWarningBanner } from '@/components/CapWarningBanner';
 import { AdminNav } from '../AdminNav';
 import { BlockEditor, type BlockEditorPageOption } from './BlockEditor';
 import { LegalSection } from './LegalSection';
+import { CustomDomainSection } from './CustomDomainSection';
 import { specialSiteUrl } from '@/lib/special-site';
 import { eventShopApplyUrl } from '@/lib/app-origin';
 import {
@@ -1183,6 +1184,11 @@ export default function SiteEditAdminPage() {
       </div>
 
       <LegalSection eventId={eventId} locale={locale} callApi={callApi} />
+      <CustomDomainSection
+        eventId={eventId}
+        locale={locale}
+        callApi={callApi}
+      />
     </AdminShell>
   );
 }
