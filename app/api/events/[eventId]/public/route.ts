@@ -5,6 +5,7 @@ import { NextResponse } from 'next/server';
 import { getEvent } from '@/lib/event-store';
 import { getEventSmsAuthEnabled } from '@/lib/event-member-auth';
 import { listSitePages } from '@/lib/event-site-pages';
+import { buildSiteLegal } from '@/lib/event-site-legal';
 
 export const dynamic = 'force-dynamic';
 
@@ -86,6 +87,11 @@ export async function GET(
       adsEnabled: event.adsEnabled,
       adsSlots: event.adsSlots,
       adsPrice: event.adsPrice,
+      // 法務ページ（利用規約・プライバシーポリシー・FAQ・特商法表記）。
+      // 主催者が保存した値だけを出し、未設定（null）の項目は本家が
+      // デフォルトで表示する（null = 本家デフォルトを使う、が契約。
+      // 特商法は主催者名義で、必須項目が揃った値だけが保存されている）
+      siteLegal: buildSiteLegal(event),
     },
   });
 }

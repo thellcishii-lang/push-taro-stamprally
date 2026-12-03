@@ -8,6 +8,8 @@
 // 追加事項（タイトル＋本文、最大5件）を編集する。
 // 説明ページ（ルールページ等）の管理は ./pages の別画面。
 // あわせて、トップ掲載（先頭5枠）課金の ON/OFF と月額料金もここで設定する。
+// 法務ページ（利用規約・プライバシーポリシー・FAQ・特商法表記）は
+// LegalSection が /api/events/{eventId}/site-legal 経由で項目ごとに保存する。
 // 保存先はプロジェクトドキュメントのトップレベル項目で、読み書きは
 // /api/events/{eventId}/site-settings、画像アップロードは
 // /api/events/{eventId}/site-image 経由。
@@ -39,6 +41,7 @@ import { AdminShell } from '@/components/AdminShell';
 import { CapWarningBanner } from '@/components/CapWarningBanner';
 import { AdminNav } from '../AdminNav';
 import { BlockEditor, type BlockEditorPageOption } from './BlockEditor';
+import { LegalSection } from './LegalSection';
 import { specialSiteUrl } from '@/lib/special-site';
 import { eventShopApplyUrl } from '@/lib/app-origin';
 import {
@@ -1178,6 +1181,8 @@ export default function SiteEditAdminPage() {
         </button>
         {saveMessage && <p style={adminFeedbackStyle}>{saveMessage}</p>}
       </div>
+
+      <LegalSection eventId={eventId} locale={locale} callApi={callApi} />
     </AdminShell>
   );
 }
