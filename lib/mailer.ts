@@ -52,11 +52,13 @@ export async function sendEmail({
   subject,
   html,
   attachments,
+  replyTo,
 }: {
   to: string;
   subject: string;
   html: string;
   attachments?: any[];
+  replyTo?: string;
 }) {
   if (!transporter || !infoMailUser || !infoMailPass) {
     const errorMessage = 'メール送信は未設定です。INFOMAIL_USER と INFOMAIL_PASS を環境変数に設定してください。';
@@ -71,6 +73,7 @@ export async function sendEmail({
       subject,
       html: sanitizeEmailHtml(addCompanyFooter(html)),
       attachments,
+      ...(replyTo ? { replyTo } : {}),
     });
     console.log('[Mailer] メール送信成功:', info.messageId);
     return { success: true, info };
