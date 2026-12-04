@@ -21,6 +21,7 @@ import {
   verifyQueueKeyHash,
 } from './event-social';
 import type { SiteSettings } from './event-site';
+import type { SiteSeo } from './event-site-seo';
 
 export const EVENT_AI_EDIT_KEYS_COLLECTION = 'aiEditKeys';
 export const EVENT_AI_EDIT_LOGS_COLLECTION = 'aiEditLogs';
@@ -199,6 +200,47 @@ export function pickAiSiteSettings(source: SiteSettings): SiteSettings {
     siteNotes: source.siteNotes,
     topBlocks: source.topBlocks,
   };
+}
+
+/**
+ * イベント設定から、AI編集が扱う SEO 設定だけを取り出す（純粋関数）。
+ * 保存値そのまま（未設定の項目は null = 自動生成）。
+ */
+export function pickAiSiteSeo(source: {
+  siteSeoTitle: string | null;
+  siteSeoDescription: string | null;
+  siteSeoKeywords: string | null;
+}): SiteSeo {
+  return {
+    title: source.siteSeoTitle,
+    description: source.siteSeoDescription,
+    keywords: source.siteSeoKeywords,
+  };
+}
+
+/**
+ * SEO 設定の保存前後の差分を、日本語の短い要約行にする（純粋関数）。
+ * null への変更は「自動生成に戻しました」と表現する。
+ */
+export function summarizeSiteSeoDiff(
+  before: SiteSeo,
+  after: SiteSeo,
+): string[] {
+  const lines: string[] = [];
+  const fields: { key: keyof SiteSeo; label: string }[] = [
+    { key: 'title', label: 'SEOタイトル' },
+    { key: 'description', label: 'SEOの説明文' },
+    { key: 'keywords', label: 'SEOキーワード' },
+  ];
+  for (const { key, label } of fields) {
+    if (before[key] === after[key]) continue;
+    lines.push(
+      after[key]
+        ? `${label}を変更しました`
+        : `${label}を自動生成に戻しました`,
+    );
+  }
+  return lines;
 }
 
 /**

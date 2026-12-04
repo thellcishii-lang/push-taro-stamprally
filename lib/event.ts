@@ -236,6 +236,19 @@ export interface EventConfig {
    */
   siteLegalTokusho: SiteLegalTokusho | null;
   /**
+   * 特設サイトの SEO 設定: 検索結果や SNS に出るタイトル。主催者が
+   * 特設サイト編集画面の「SEO設定」で編集する。未設定は null で、
+   * その間は自動生成の文面が使われる（本家へは /public の siteSeo
+   * として保存値をそのまま渡し、null は本家が自前の自動生成に倒す）。
+   * 導入前に作られたプロジェクトには項目自体が無いため、読み取り時は
+   * null に倒す（検証・正規化と自動生成は lib/event-site-seo.ts）。
+   */
+  siteSeoTitle: string | null;
+  /** 特設サイトの SEO 設定: 説明文（ディスクリプション）。扱いはタイトルと同じ。 */
+  siteSeoDescription: string | null;
+  /** 特設サイトの SEO 設定: キーワード（カンマ区切り）。扱いはタイトルと同じ。 */
+  siteSeoKeywords: string | null;
+  /**
    * 特設サイトの独自ドメイン（本家レジストリの表示用ミラー）。正は本家
    * Firestore の customDomains/{hostname} で、ここはコンソールの表示用に
    * 申請したホスト名を保持する。未申請は null。導入前に作られた

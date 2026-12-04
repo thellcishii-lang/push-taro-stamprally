@@ -6,6 +6,7 @@ import { getEvent } from '@/lib/event-store';
 import { getEventSmsAuthEnabled } from '@/lib/event-member-auth';
 import { listSitePages } from '@/lib/event-site-pages';
 import { buildSiteLegal } from '@/lib/event-site-legal';
+import { buildSiteSeo } from '@/lib/event-site-seo';
 
 export const dynamic = 'force-dynamic';
 
@@ -92,6 +93,10 @@ export async function GET(
       // デフォルトで表示する（null = 本家デフォルトを使う、が契約。
       // 特商法は主催者名義で、必須項目が揃った値だけが保存されている）
       siteLegal: buildSiteLegal(event),
+      // SEO 設定（タイトル・説明文・キーワード）。主催者が保存した値を
+      // そのまま出し、未設定（null）の項目は本家が自前の自動生成で
+      // 表示する（null = 自動生成、が契約）
+      siteSeo: buildSiteSeo(event),
     },
   });
 }
