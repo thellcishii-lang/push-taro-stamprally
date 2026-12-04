@@ -3,13 +3,14 @@
 // 検証・保存は管理画面の API とまったく同じ経路
 // （lib/event-site.ts の項目別 normalize → updateEvent）を通す。
 // AI が扱うのは表示内容だけ（紹介文・グルメ定義・ヒーロー画像・
-// トップ画像・アイコン・テーマカラー・お知らせ・トップブロック）。
+// トップ画像・アイコン・テーマカラー・お知らせ・トップブロック）と
+// SEO 設定（seo: タイトル・説明文・キーワード）。
 // 広告・トップ掲載・各種料金などの課金まわりは扱わない。
 // 省略した項目は現在値を維持する（部分更新で他の表示が消えないように）。
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/firebase-admin';
 import { requireAiEditKey } from '@/lib/event-auth';
-import { updateEvent } from '@/lib/event-store';
+import { updateEvent, type UpdateEventInput } from '@/lib/event-store';
 import {
   normalizeGourmetDefinition,
   normalizeHeroImageUrl,
@@ -22,10 +23,18 @@ import {
   type SiteSettings,
 } from '@/lib/event-site';
 import {
+  pickAiSiteSeo,
   pickAiSiteSettings,
   recordAiEditLog,
+  summarizeSiteSeoDiff,
   summarizeSiteSettingsDiff,
 } from '@/lib/event-ai-edit';
+import {
+  normalizeSeoDescription,
+  normalizeSeoKeywords,
+  normalizeSeoTitle,
+  type SiteSeo,
+} from '@/lib/event-site-seo';
 
 export const dynamic = 'force-dynamic';
 
@@ -38,6 +47,7 @@ export async function GET(
   if ('error' in guard) return guard.error;
   return NextResponse.json({
     siteSettings: pickAiSiteSettings(guard.event),
+    seo: pickAiSiteSeo(guard.event),
   });
 }
 
@@ -108,10 +118,64 @@ export async function PUT(
     );
   }
 
-  const changes = summarizeSiteSettingsDiff(current, next);
+  // SEO 設定（seo）も同じリクエストで扱える。seo 自体が無ければ触らない。
+  // seo の中の項目も、省略した項目は現在値を維持し、明示的な null は
+  // 「自動生成に戻す」。検証は管理画面と同じ lib/event-site-seo.ts。
+  const currentSeo = pickAiSiteSeo(guard.event);
+  let nextSeo: SiteSeo = currentSeo;
+  let seoPatch: UpdateEventInput = {};
+  if (body.seo !== undefined) {
+    if (
+      typeof body.seo !== 'object' ||
+      body.seo === null ||
+      Array.isArray(body.seo)
+    ) {
+      return NextResponse.json(
+        { error: 'seo の形式が不正です。オブジェクトで送ってください。' },
+        { status: 400 },
+      );
+    }
+    const seoBody = body.seo as Record<string, unknown>;
+    try {
+      nextSeo = {
+        title:
+          'title' in seoBody
+            ? normalizeSeoTitle(seoBody.title)
+            : currentSeo.title,
+        description:
+          'description' in seoBody
+            ? normalizeSeoDescription(seoBody.description)
+            : currentSeo.description,
+        keywords:
+          'keywords' in seoBody
+            ? normalizeSeoKeywords(seoBody.keywords)
+            : currentSeo.keywords,
+      };
+    } catch (error) {
+      return NextResponse.json(
+        {
+          error:
+            error instanceof Error
+              ? error.message
+              : '入力内容が不正です。内容を直して再送してください。',
+        },
+        { status: 400 },
+      );
+    }
+    seoPatch = {
+      siteSeoTitle: nextSeo.title,
+      siteSeoDescription: nextSeo.description,
+      siteSeoKeywords: nextSeo.keywords,
+    };
+  }
+
+  const changes = [
+    ...summarizeSiteSettingsDiff(current, next),
+    ...summarizeSiteSeoDiff(currentSeo, nextSeo),
+  ];
 
   try {
-    await updateEvent(eventId, next);
+    await updateEvent(eventId, { ...next, ...seoPatch });
   } catch (error) {
     console.error('[ai/site-settings] 保存に失敗:', error);
     return NextResponse.json(
@@ -131,5 +195,5 @@ export async function PUT(
     target: 'site-settings',
     summary,
   });
-  return NextResponse.json({ siteSettings: next, summary });
+  return NextResponse.json({ siteSettings: next, seo: nextSeo, summary });
 }

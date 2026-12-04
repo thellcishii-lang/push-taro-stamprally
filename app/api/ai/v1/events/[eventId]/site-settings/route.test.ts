@@ -49,6 +49,9 @@ function guardOk() {
       id: EVENT_ID,
       ownerUid: 'owner-1',
       ...EMPTY_SITE,
+      siteSeoTitle: null,
+      siteSeoDescription: null,
+      siteSeoKeywords: null,
     },
   });
 }
@@ -144,5 +147,80 @@ describe('GET /api/ai/v1/events/[eventId]/site-settings', () => {
     expect(response.status).toBe(200);
     const body = await response.json();
     expect(body.siteSettings).toEqual(EMPTY_SITE);
+    expect(body.seo).toEqual({
+      title: null,
+      description: null,
+      keywords: null,
+    });
+  });
+});
+
+describe('SEO設定（seo）', () => {
+  it('PUT で seo だけを更新でき、要約にも入る', async () => {
+    const response = await PUT(
+      putRequest({ seo: { title: '独自タイトル', keywords: 'a,b' } }),
+      { params: Promise.resolve({ eventId: EVENT_ID }) },
+    );
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.seo).toEqual({
+      title: '独自タイトル',
+      description: null,
+      keywords: 'a,b',
+    });
+    expect(body.summary).toContain('SEOタイトルを変更しました');
+    expect(body.summary).toContain('SEOキーワードを変更しました');
+    expect(mocks.updateEvent).toHaveBeenCalledWith(
+      EVENT_ID,
+      expect.objectContaining({
+        siteSeoTitle: '独自タイトル',
+        siteSeoKeywords: 'a,b',
+      }),
+    );
+  });
+
+  it('seo の null は自動生成に戻す', async () => {
+    mocks.requireAiEditKey.mockResolvedValue({
+      keyId: 'aikey_1',
+      keyLabel: '自宅のClaude',
+      event: {
+        id: EVENT_ID,
+        ownerUid: 'owner-1',
+        ...EMPTY_SITE,
+        siteSeoTitle: '独自タイトル',
+        siteSeoDescription: null,
+        siteSeoKeywords: null,
+      },
+    });
+    const response = await PUT(putRequest({ seo: { title: null } }), {
+      params: Promise.resolve({ eventId: EVENT_ID }),
+    });
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.seo.title).toBeNull();
+    expect(body.summary).toContain('SEOタイトルを自動生成に戻しました');
+    expect(mocks.updateEvent).toHaveBeenCalledWith(
+      EVENT_ID,
+      expect.objectContaining({ siteSeoTitle: null }),
+    );
+  });
+
+  it('seo の上限超えは 400 で理由を返し、保存しない', async () => {
+    const response = await PUT(
+      putRequest({ seo: { title: 'あ'.repeat(61) } }),
+      { params: Promise.resolve({ eventId: EVENT_ID }) },
+    );
+    expect(response.status).toBe(400);
+    const body = await response.json();
+    expect(body.error).toContain('60文字まで');
+    expect(mocks.updateEvent).not.toHaveBeenCalled();
+  });
+
+  it('seo がオブジェクトでない場合は 400', async () => {
+    const response = await PUT(putRequest({ seo: 'text' }), {
+      params: Promise.resolve({ eventId: EVENT_ID }),
+    });
+    expect(response.status).toBe(400);
+    expect(mocks.updateEvent).not.toHaveBeenCalled();
   });
 });

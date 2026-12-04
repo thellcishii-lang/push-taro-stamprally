@@ -18,9 +18,11 @@ import {
   listAiEditKeys,
   listAiEditLogs,
   parseAiEditKeyLabel,
+  pickAiSiteSeo,
   pickAiSiteSettings,
   recordAiEditLog,
   revokeAiEditKey,
+  summarizeSiteSeoDiff,
   summarizeSiteSettingsDiff,
   verifyAiEditKey,
 } from './event-ai-edit';
@@ -248,6 +250,36 @@ describe('summarizeSiteSettingsDiff（差分要約）', () => {
     const picked = pickAiSiteSettings(base);
     expect(picked).toEqual(base);
     expect(Object.keys(picked)).toHaveLength(8);
+  });
+});
+
+describe('SEO設定（pickAiSiteSeo / summarizeSiteSeoDiff）', () => {
+  it('pickAiSiteSeo は保存値をそのまま取り出す（null は自動生成の印）', () => {
+    expect(
+      pickAiSiteSeo({
+        siteSeoTitle: '独自タイトル',
+        siteSeoDescription: null,
+        siteSeoKeywords: 'a,b',
+      }),
+    ).toEqual({
+      title: '独自タイトル',
+      description: null,
+      keywords: 'a,b',
+    });
+  });
+
+  it('変更が無ければ空', () => {
+    const seo = { title: null, description: null, keywords: null };
+    expect(summarizeSiteSeoDiff(seo, seo)).toEqual([]);
+  });
+
+  it('設定と自動への復帰を要約する', () => {
+    const before = { title: null, description: '旧説明文', keywords: null };
+    const after = { title: '新タイトル', description: null, keywords: null };
+    expect(summarizeSiteSeoDiff(before, after)).toEqual([
+      'SEOタイトルを変更しました',
+      'SEOの説明文を自動生成に戻しました',
+    ]);
   });
 });
 
