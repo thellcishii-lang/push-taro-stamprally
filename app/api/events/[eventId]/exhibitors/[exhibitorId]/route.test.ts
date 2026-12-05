@@ -9,6 +9,8 @@ import { NextResponse } from 'next/server';
 const mocks = vi.hoisted(() => ({
   requireEventOwner: vi.fn(),
   updateExhibitorCheckpointSettings: vi.fn(),
+  updateExhibitorBasicInfo: vi.fn(),
+  deleteExhibitor: vi.fn(),
 }));
 
 vi.mock('@/lib/event-auth', () => ({
@@ -17,8 +19,12 @@ vi.mock('@/lib/event-auth', () => ({
 vi.mock('@/lib/event-coupon', () => ({
   updateExhibitorCheckpointSettings: mocks.updateExhibitorCheckpointSettings,
 }));
+vi.mock('@/lib/exhibitor-admin', () => ({
+  updateExhibitorBasicInfo: mocks.updateExhibitorBasicInfo,
+  deleteExhibitor: mocks.deleteExhibitor,
+}));
 
-import { PATCH } from './route';
+import { DELETE, PATCH, PUT } from './route';
 
 const EVENT_ID = 'event-1';
 const EXHIBITOR_ID = 'cp-1';
@@ -104,5 +110,120 @@ describe('PATCH /api/events/[eventId]/exhibitors/[exhibitorId]', () => {
     expect(response.status).toBe(409);
     const body = await response.json();
     expect(body.error).toContain('既に使われています');
+  });
+});
+
+describe('PUT /api/events/[eventId]/exhibitors/[exhibitorId]（基本情報の編集）', () => {
+  function putRequest(body: unknown) {
+    return new Request(
+      `http://localhost/api/events/${EVENT_ID}/exhibitors/${EXHIBITOR_ID}`,
+      {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      },
+    );
+  }
+
+  function callPut(body: unknown) {
+    return PUT(putRequest(body), {
+      params: Promise.resolve({ eventId: EVENT_ID, exhibitorId: EXHIBITOR_ID }),
+    });
+  }
+
+  beforeEach(() => {
+    mocks.updateExhibitorBasicInfo.mockResolvedValue({
+      ok: true,
+      exhibitor: { id: EXHIBITOR_ID, name: '新しい名前' },
+    });
+  });
+
+  it('未認証（ガードの 401）をそのまま返し、更新しない', async () => {
+    mocks.requireEventOwner.mockResolvedValue({
+      error: NextResponse.json({ error: '認証が必要です' }, { status: 401 }),
+    });
+    const response = await callPut({ name: '新しい名前' });
+    expect(response.status).toBe(401);
+    expect(mocks.updateExhibitorBasicInfo).not.toHaveBeenCalled();
+  });
+
+  it('名前・メール・種類を lib へ渡し、更新後の参加店を返す', async () => {
+    const response = await callPut({
+      name: '新しい名前',
+      email: 'new@example.com',
+      kind: 'advertiser',
+    });
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.exhibitor.name).toBe('新しい名前');
+    expect(mocks.updateExhibitorBasicInfo).toHaveBeenCalledWith(
+      EVENT_ID,
+      EXHIBITOR_ID,
+      { name: '新しい名前', email: 'new@example.com', kind: 'advertiser' },
+    );
+  });
+
+  it('lib のエラー（メールの重複 409）をそのまま返す', async () => {
+    mocks.updateExhibitorBasicInfo.mockResolvedValue({
+      ok: false,
+      status: 409,
+      error: 'そのメールアドレスはこのプロジェクトで既に登録されています',
+    });
+    const response = await callPut({ email: 'dup@example.com' });
+    expect(response.status).toBe(409);
+    const body = await response.json();
+    expect(body.error).toContain('既に登録されています');
+  });
+});
+
+describe('DELETE /api/events/[eventId]/exhibitors/[exhibitorId]', () => {
+  function callDelete() {
+    return DELETE(
+      new Request(
+        `http://localhost/api/events/${EVENT_ID}/exhibitors/${EXHIBITOR_ID}`,
+        { method: 'DELETE' },
+      ),
+      {
+        params: Promise.resolve({
+          eventId: EVENT_ID,
+          exhibitorId: EXHIBITOR_ID,
+        }),
+      },
+    );
+  }
+
+  beforeEach(() => {
+    mocks.deleteExhibitor.mockResolvedValue({ ok: true });
+  });
+
+  it('未認証（ガードの 401）をそのまま返し、削除しない', async () => {
+    mocks.requireEventOwner.mockResolvedValue({
+      error: NextResponse.json({ error: '認証が必要です' }, { status: 401 }),
+    });
+    const response = await callDelete();
+    expect(response.status).toBe(401);
+    expect(mocks.deleteExhibitor).not.toHaveBeenCalled();
+  });
+
+  it('履歴が無ければ削除できる', async () => {
+    const response = await callDelete();
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.deleted).toBe(true);
+    expect(mocks.deleteExhibitor).toHaveBeenCalledWith(EVENT_ID, EXHIBITOR_ID);
+  });
+
+  it('履歴がある場合は 409 と理由（blockers）をそのまま返す', async () => {
+    mocks.deleteExhibitor.mockResolvedValue({
+      ok: false,
+      status: 409,
+      error: 'この参加店には履歴があるため削除できません（クーポン）',
+      blockers: ['クーポン'],
+    });
+    const response = await callDelete();
+    expect(response.status).toBe(409);
+    const body = await response.json();
+    expect(body.error).toContain('削除できません');
+    expect(body.blockers).toEqual(['クーポン']);
   });
 });
