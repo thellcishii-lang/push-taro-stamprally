@@ -3341,6 +3341,48 @@ export const ADMIN_TEXT = {
     zh: '请输入登录邮箱',
     ko: '로그인용 이메일 주소를 입력해 주세요',
   },
+  exhibitorEditTitle: {
+    ja: '{name} の編集',
+    en: 'Edit {name}',
+    zh: '编辑 {name}',
+    ko: '{name} 편집',
+  },
+  exhibitorEditEmailNote: {
+    ja: 'メールアドレスを変更すると、ログインに使うメールアドレスも変わります。パスワードはそのまま使えます。',
+    en: 'Changing the email address also changes the login email. The password stays the same.',
+    zh: '更改邮箱后，登录邮箱也会随之更改。密码保持不变。',
+    ko: '이메일 주소를 변경하면 로그인에 사용하는 이메일도 바뀝니다. 비밀번호는 그대로 사용할 수 있습니다.',
+  },
+  exhibitorUpdated: {
+    ja: '参加店の情報を更新しました',
+    en: 'Exhibitor updated',
+    zh: '已更新参展商信息',
+    ko: '출점자 정보를 수정했습니다',
+  },
+  exhibitorUpdateFailed: {
+    ja: '参加店の更新に失敗しました',
+    en: 'Failed to update the exhibitor',
+    zh: '参展商更新失败',
+    ko: '출점자 수정에 실패했습니다',
+  },
+  exhibitorDeleteConfirm: {
+    ja: '「{name}」を削除しますか？この操作は取り消せません。',
+    en: 'Delete “{name}”? This cannot be undone.',
+    zh: '要删除“{name}”吗？此操作无法撤销。',
+    ko: '“{name}”을(를) 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.',
+  },
+  exhibitorDeleted: {
+    ja: '参加店を削除しました',
+    en: 'Exhibitor deleted',
+    zh: '已删除参展商',
+    ko: '출점자를 삭제했습니다',
+  },
+  exhibitorDeleteFailed: {
+    ja: '参加店の削除に失敗しました',
+    en: 'Failed to delete the exhibitor',
+    zh: '参展商删除失败',
+    ko: '출점자 삭제에 실패했습니다',
+  },
   exhibitorNameLabel: {
     ja: '参加店名（会社名）',
     en: 'Exhibitor name (company)',
