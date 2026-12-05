@@ -1315,6 +1315,12 @@ export const REDEEM_TEXT = {
     zh: '。请向主办方确认您的登记状态。',
     ko: '. 주최자에게 등록 상태를 확인해 주세요.',
   },
+  foreignSessionNote: {
+    ja: '別のプロジェクトの参加店としてログイン中です。このプロジェクトのパスワードでログインすると、このプロジェクト用に切り替わります。',
+    en: 'You are logged in as an exhibitor of another project. Log in with the password for this project to switch to this project.',
+    zh: '您当前以另一个项目的参展商身份登录。使用本项目的密码登录，即可切换为本项目。',
+    ko: '다른 프로젝트의 출점자로 로그인되어 있습니다. 이 프로젝트의 비밀번호로 로그인하면 이 프로젝트용으로 전환됩니다.',
+  },
   exhibitorLine: {
     ja: '参加店: {name}（自社のクーポンのみ消込できます）',
     en: 'Exhibitor: {name} (you can redeem only your own coupons)',
