@@ -210,11 +210,10 @@ return { ok: true, value };
 
 /**
 * 参加店セッション（カスタムトークン）の合成 uid。
-* そのプロジェクト配下だけを指す一時的な ID で、Auth のアカウントではない。
+* 組み立て・分解はクライアント画面と共有するため lib/exhibitor-session-uid.ts
+* に置き、ここでは再公開する（発行・検証の経路は従来どおり）。
 */
-export function exhibitorSessionUid(eventId: string, exhibitorId: string): string {
-return `exhibitor:${eventId}:${exhibitorId}`;
-}
+export { exhibitorSessionUid } from './exhibitor-session-uid';
 
 // ─── エラー ───
 
