@@ -12,6 +12,7 @@ import { db } from '@/lib/firebase-admin';
 import { EVENT_SUBCOLLECTIONS } from '@/lib/event';
 import { memberIdFromRequest } from '@/lib/event-member-auth';
 import { getEvent } from '@/lib/event-store';
+import { syncUnifiedPortalTile } from '@/lib/portal-link';
 
 export const dynamic = 'force-dynamic';
 
@@ -36,5 +37,22 @@ export async function GET(
     .collection(EVENT_SUBCOLLECTIONS.subscribers)
     .doc(memberId)
     .get();
+
+  // 登録済みの来場者がトップを開いたタイミングで、共通ポータルの
+  // バッジ数を最新に寄せる。前回送信分と変わったときだけ送られ、
+  // 失敗してもこの応答には影響しない。
+  if (subscriberSnap.exists) {
+    try {
+      await syncUnifiedPortalTile({
+        eventId,
+        memberId,
+        event,
+        subscriberData: subscriberSnap.data(),
+      });
+    } catch (error) {
+      console.warn('[portal-link] タイル同期をスキップしました:', error);
+    }
+  }
+
   return NextResponse.json({ registered: subscriberSnap.exists });
 }

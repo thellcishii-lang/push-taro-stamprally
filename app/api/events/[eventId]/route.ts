@@ -13,6 +13,10 @@ import {
   UpdateEventInput,
 } from '@/lib/event-store';
 import { canDeleteEvent } from '@/lib/event';
+import {
+  listUnifiedPortalMemberIds,
+  removeUnifiedPortalTilesForMembers,
+} from '@/lib/portal-link';
 
 export const dynamic = 'force-dynamic';
 
@@ -138,9 +142,14 @@ export async function DELETE(
   }
 
   try {
+    // 共通ポータルのタイル消しに使うため、削除の前に参加者を控える
+    // （連携が未設定の間は空で、何も起きない）。
+    const portalMemberIds = await listUnifiedPortalMemberIds(eventId);
     // イベント本体・全サブコレクション・Storage の案内 PDF を消す。
     // 最終レポート（event_reports / event_report_backups）は残る。
     await deleteEventCompletely(eventId);
+    // 削除できたら、共通ポータル側のタイルも消す（失敗しても削除は成立）。
+    await removeUnifiedPortalTilesForMembers(eventId, portalMemberIds);
     return NextResponse.json({ ok: true });
   } catch (error) {
     return NextResponse.json(

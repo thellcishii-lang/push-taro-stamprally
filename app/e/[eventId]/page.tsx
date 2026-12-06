@@ -1135,6 +1135,33 @@ export default function EventVisitorPage() {
     }
   };
 
+  // 「連携」: 共通ポータル（push-taro.com）へ進む。本人キーを付けた
+  // 遷移先 URL をサーバーから受け取ってから遷移する（ポータルを1つ
+  // 作れば、全アプリの参加先が一気に入る）。受け取れない場合は素の
+  // 入口へ進む（共通ポータル自体は開ける）。
+  const handlePortalLinkClick = async (
+    clickEvent: React.MouseEvent<HTMLAnchorElement>,
+  ) => {
+    clickEvent.preventDefault();
+    const fallbackUrl = 'https://push-taro.com/api/portal/session';
+    try {
+      if (!user) {
+        window.location.href = fallbackUrl;
+        return;
+      }
+      const idToken = await user.getIdToken();
+      const res = await fetch('/api/portal/link-url', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${idToken}` },
+      });
+      const data = res.ok ? await res.json().catch(() => ({})) : {};
+      window.location.href =
+        typeof data.url === 'string' && data.url ? data.url : fallbackUrl;
+    } catch {
+      window.location.href = fallbackUrl;
+    }
+  };
+
   const handleSendCode = async () => {
     const normalized = normalizePhoneNumber(phoneNumber);
     if (!/^\+[1-9]\d{7,14}$/.test(normalized)) {
@@ -1917,7 +1944,8 @@ export default function EventVisitorPage() {
           </div>
         </div>
         <a
-          href="/portal"
+          href="https://push-taro.com/api/portal/session"
+          onClick={handlePortalLinkClick}
           style={{
             background: '#b45309',
             color: '#fff',
