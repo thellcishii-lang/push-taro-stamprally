@@ -75,3 +75,7 @@ env:
     secret: CRON_SECRET
     availability:
       - RUNTIME
+  - variable: PORTAL_LINK_SECRET
+    secret: PORTAL_LINK_SECRET
+    availability:
+      - RUNTIME
