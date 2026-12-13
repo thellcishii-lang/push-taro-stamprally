@@ -20,11 +20,14 @@
 //   隠し、このモジュールの処理は動かない。
 import Stripe from 'stripe';
 import type { Firestore } from 'firebase-admin/firestore';
-import { jstDateString } from './event';
+import { jstDateString, type CouponPostingMode } from './event';
 import { getOrganizer, findOrganizerByOwnerUid, type Organizer } from './organizers';
-import { listEventsByOwner } from './event-store';
+import { listEventsByOwner, getEvent } from './event-store';
 import { setShopBillingSuspended, setShopDelistedAt } from './event-shop';
-import { EVENT_EXHIBITORS_COLLECTION } from './event-coupon';
+import {
+  EVENT_EXHIBITORS_COLLECTION,
+  setExhibitorCouponPaid,
+} from './event-coupon';
 import { sendEmail } from './mailer';
 import { resolveAppOrigin } from './app-origin';
 
@@ -1320,6 +1323,24 @@ export interface ApplyStripeWebhookResult {
  * - 主催者が解約操作をしたサブスクリプションの canceled では、
  *   掲載停止にしない（未払い確定による終了と区別する）。
  */
+/**
+ * Stripe の反映結果から、参加店のクーポン可（couponPaid）をどうするかの
+ * 判定（純粋関数・テスト対象）。投稿方式が「課金」のプロジェクトだけが
+ * 対象で、支払い完了で立て、未払い確定（掲載停止）で下ろす。
+ * それ以外（方式が課金でない・支払い失敗のリトライ中など）は null
+ * （触らない）。
+ */
+export function resolveCouponPaidAfterStripeEffect(
+  mode: CouponPostingMode,
+  paymentStatus: 'paid' | 'failed' | null,
+  suspend: boolean | null,
+): boolean | null {
+  if (mode !== 'paid') return null;
+  if (paymentStatus === 'paid') return true;
+  if (suspend === true) return false;
+  return null;
+}
+
 export async function applyStripeWebhookEffect(
   db: Firestore,
   contractId: string,
@@ -1398,6 +1419,18 @@ export async function applyStripeWebhookEffect(
     await setShopDelistedAt(db, eventId, exhibitorId, occurredAt);
   } else if (suspend === false) {
     await setShopDelistedAt(db, eventId, exhibitorId, null);
+  }
+
+  // 投稿方式「課金」のプロジェクトでは、入金確認をクーポン可へ反映する
+  // （支払い完了で立て、未払い確定で下ろす。公開状態の再計算まで
+  // setExhibitorCouponPaid が行う）。
+  const couponPaid = resolveCouponPaidAfterStripeEffect(
+    (await getEvent(eventId))?.couponSettings.mode ?? 'approval',
+    effect.payment?.status ?? null,
+    suspend,
+  );
+  if (couponPaid !== null) {
+    await setExhibitorCouponPaid(eventId, exhibitorId, couponPaid);
   }
 
   // 支払い失敗は主催者へメールで知らせる（請求書ごとに1回だけ）。

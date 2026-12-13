@@ -137,6 +137,9 @@ interface MemberFreeCoupon {
   /** 発行時点の特典スナップショット（旧データでは未設定 = 'free-dish'） */
   rewardType?: string;
   benefitText?: string;
+  /** 発行時点の特典の使用期間（旧データでは未設定 = 制限なし） */
+  useFrom?: string | null;
+  useUntil?: string | null;
   status: 'active' | 'used';
   usedExhibitorName: string | null;
 }
@@ -2984,6 +2987,20 @@ export default function EventVisitorPage() {
                         }}
                       >
                         {freeCoupon.benefitText}
+                      </p>
+                    )}
+                    {(freeCoupon.useFrom || freeCoupon.useUntil) && (
+                      <p
+                        style={{
+                          fontSize: 12.5,
+                          color: '#475569',
+                          textAlign: 'center',
+                          margin: '8px 0 0',
+                        }}
+                      >
+                        {uiText(locale, 'freeCouponUseRange', {
+                          range: `${freeCoupon.useFrom ?? ''}〜${freeCoupon.useUntil ?? ''}`,
+                        })}
                       </p>
                     )}
                     <div

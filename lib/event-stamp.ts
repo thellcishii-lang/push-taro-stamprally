@@ -33,6 +33,7 @@ import { FieldValue, type Firestore } from 'firebase-admin/firestore';
 import {
   EVENT_SUBCOLLECTIONS,
   jstDateString,
+  parseRewardWindowDate,
   parseStampBenefitText,
   parseStampMilestones,
   parseStampRewardType,
@@ -127,6 +128,13 @@ export interface StampFreeCoupon {
   rewardType: StampRewardType;
   /** 発行時点の特典の内容（スナップショット）。'free-dish' では空文字 */
   benefitText: string;
+  /**
+   * 発行時点の特典の使用期間（スナップショット、JST の 'YYYY-MM-DD'）。
+   * null は制限なし。使用期間の導入前に発行されたクーポンには項目が
+   * 無いため null に倒す。消込時に判定する（isFreeCouponUseAllowedOn）。
+   */
+  useFrom: string | null;
+  useUntil: string | null;
   status: 'active' | 'used';
   usedExhibitorId: string | null;
   usedExhibitorName: string | null;
@@ -176,6 +184,10 @@ export function isRoundCompleted(countInRound: number, goalCount: number): boole
 export interface StampRewardSnapshot {
   rewardType: StampRewardType;
   benefitText: string;
+  /** 使える期間の開始日（'YYYY-MM-DD'）。null は制限なし */
+  useFrom: string | null;
+  /** 使える期間の終了日（'YYYY-MM-DD'）。null は制限なし */
+  useUntil: string | null;
 }
 
 /**
@@ -183,14 +195,35 @@ export interface StampRewardSnapshot {
  * プロジェクトの現在の設定から切り取るため、発行後に設定を変えても
  * 発行済みクーポンの表示は変わらない。'free-dish' では内容は空にする
  * （種類を戻したとき用に設定側に残っている文面を写さない）。
+ * 使用期間は種類によらずそのまま写す。
  */
 export function buildStampRewardSnapshot(
-  event: Pick<EventConfig, 'stampRewardType' | 'stampBenefitText'>,
+  event: Pick<
+    EventConfig,
+    'stampRewardType' | 'stampBenefitText' | 'stampRewardUseFrom' | 'stampRewardUseUntil'
+  >,
 ): StampRewardSnapshot {
+  const windows = {
+    useFrom: event.stampRewardUseFrom ?? null,
+    useUntil: event.stampRewardUseUntil ?? null,
+  };
   if (event.stampRewardType === 'benefit') {
-    return { rewardType: 'benefit', benefitText: event.stampBenefitText };
+    return { rewardType: 'benefit', benefitText: event.stampBenefitText, ...windows };
   }
-  return { rewardType: 'free-dish', benefitText: '' };
+  return { rewardType: 'free-dish', benefitText: '', ...windows };
+}
+
+/**
+ * 指定日（JST の 'YYYY-MM-DD'）にその特典クーポンを使用（消込）
+ * できるかどうか（純粋関数・テスト対象）。使用期間外は消込できない。
+ */
+export function isFreeCouponUseAllowedOn(
+  coupon: Pick<StampFreeCoupon, 'useFrom' | 'useUntil'>,
+  todayJst: string,
+): boolean {
+  if (coupon.useFrom && todayJst < coupon.useFrom) return false;
+  if (coupon.useUntil && todayJst > coupon.useUntil) return false;
+  return true;
 }
 
 /**
@@ -429,6 +462,9 @@ function mapFreeCoupon(
     // スナップショット導入前のクーポンには項目が無いため従来種別に倒す
     rewardType: parseStampRewardType(data.rewardType),
     benefitText: parseStampBenefitText(data.benefitText),
+    // 使用期間の導入前のクーポンには項目が無いため制限なしに倒す
+    useFrom: parseRewardWindowDate(data.useFrom),
+    useUntil: parseRewardWindowDate(data.useUntil),
     status: data.status === 'used' ? 'used' : 'active',
     usedExhibitorId:
       typeof data.usedExhibitorId === 'string' ? data.usedExhibitorId : null,
@@ -726,6 +762,8 @@ export async function grantStamp(
         ...buildStampRewardSnapshot({
           stampRewardType: milestone.rewardType,
           stampBenefitText: milestone.benefitText,
+          stampRewardUseFrom: milestone.useFrom,
+          stampRewardUseUntil: milestone.useUntil,
         }),
         status: 'active',
         issuedAt: FieldValue.serverTimestamp(),
@@ -742,6 +780,8 @@ export async function grantStamp(
         // 特典は発行時点のスナップショットで固定する
         rewardType: reward.rewardType,
         benefitText: reward.benefitText,
+        useFrom: reward.useFrom,
+        useUntil: reward.useUntil,
         status: 'active',
         issuedAt: FieldValue.serverTimestamp(),
       });
@@ -1247,6 +1287,16 @@ export async function redeemFreeCoupon(
         ok: false,
         status: 409,
         error: 'この無料クーポンは使用済みです',
+      } as RedeemFreeCouponResult;
+    }
+    // 特典の使用期間（発行時点のスナップショット）外は消込できない。
+    // ログインボーナスのクーポンは使用期間を持たない（null）ため対象外。
+    const freeCoupon = mapFreeCoupon(snap.id, snap.data()!);
+    if (!isFreeCouponUseAllowedOn(freeCoupon, jstDateString(new Date()))) {
+      return {
+        ok: false,
+        status: 409,
+        error: 'この特典クーポンは使用期間外です',
       } as RedeemFreeCouponResult;
     }
     tx.update(freeRef, {

@@ -50,14 +50,18 @@ import {
   normalizeAdsPrice,
   normalizeAdsSlots,
   normalizeCouponIssuePrice,
+  normalizeCouponSettings,
   normalizeLoginBonusEnabled,
+  normalizeRewardWindows,
   normalizePushPrice,
   normalizeShopMonthlyPrice,
   parseAdsEnabled,
   parseAdsPrice,
   parseAdsSlots,
   parseCouponIssuePrice,
+  parseCouponSettings,
   parseLoginBonusDays,
+  parseRewardWindowDate,
   parseLoginBonusEnabled,
   parsePortalEnabled,
   parsePushPrice,
@@ -159,6 +163,11 @@ function toEventConfig(id: string, data: FirebaseFirestore.DocumentData): EventC
     adsPrice: parseAdsPrice(data.adsPrice),
     // 店舗のクーポン発行・プッシュ申請の手数料も同様に未設定（無料）に倒す
     couponIssuePrice: parseCouponIssuePrice(data.couponIssuePrice),
+    // クーポン設定も同様に既定（有効・承認制）に倒す
+    couponSettings: parseCouponSettings(data.couponSettings),
+    // 達成特典の使用期間も同様に制限なし（null）に倒す
+    stampRewardUseFrom: parseRewardWindowDate(data.stampRewardUseFrom),
+    stampRewardUseUntil: parseRewardWindowDate(data.stampRewardUseUntil),
     pushPrice: parsePushPrice(data.pushPrice),
     // 自己登録の月額料金も同様に未設定（受け付けない）に倒す
     shopMonthlyPrice: parseShopMonthlyPrice(data.shopMonthlyPrice),
@@ -231,6 +240,11 @@ export async function createEvent(input: CreateEventInput): Promise<EventConfig>
   validateStampRewardSettings(stampRewardType, stampBenefitText);
   // 途中の特典も同じルールで検証・正規化する
   const stampMilestones = normalizeStampMilestones(input.stampMilestones);
+  // 達成特典の使用期間も検証・正規化する（未指定は制限なし）
+  const stampRewardWindows = normalizeRewardWindows(
+    input.stampRewardUseFrom,
+    input.stampRewardUseUntil,
+  );
 
   const ref = db.collection(EVENTS_COLLECTION).doc();
   const data: EventDocData = {
@@ -250,6 +264,8 @@ export async function createEvent(input: CreateEventInput): Promise<EventConfig>
     stampRewardType,
     stampBenefitText,
     stampMilestones,
+    stampRewardUseFrom: stampRewardWindows.useFrom,
+    stampRewardUseUntil: stampRewardWindows.useUntil,
     // 順番モードは作成時点ではオフ（設定画面で後から有効化する）
     sequentialStamps: input.sequentialStamps ?? false,
     rankingMinReviews: input.rankingMinReviews ?? DEFAULT_RANKING_MIN_REVIEWS,
@@ -287,6 +303,8 @@ export async function createEvent(input: CreateEventInput): Promise<EventConfig>
     adsPrice: null,
     // 店舗のクーポン発行・プッシュ申請の手数料は未設定（無料）で始める
     couponIssuePrice: input.couponIssuePrice ?? null,
+    // クーポン設定は既定（有効・承認制）で始める
+    couponSettings: normalizeCouponSettings(input.couponSettings),
     pushPrice: input.pushPrice ?? null,
     // 自己登録の月額料金は未設定（受け付けない）で始める
     shopMonthlyPrice: input.shopMonthlyPrice ?? null,
@@ -498,6 +516,8 @@ export type UpdateEventInput = Partial<
     | 'stampRewardType'
     | 'stampBenefitText'
     | 'stampMilestones'
+    | 'stampRewardUseFrom'
+    | 'stampRewardUseUntil'
     | 'sequentialStamps'
     | 'rankingMinReviews'
     | 'reviewCategories'
@@ -527,6 +547,7 @@ export type UpdateEventInput = Partial<
     | 'adsSlots'
     | 'adsPrice'
     | 'couponIssuePrice'
+    | 'couponSettings'
     | 'pushPrice'
     | 'shopMonthlyPrice'
     | 'couponCap'
@@ -597,6 +618,37 @@ export async function updateEvent(
     patch.stampMilestones !== undefined
       ? normalizeStampMilestones(patch.stampMilestones)
       : undefined;
+  // 達成特典の使用期間は、片方だけの更新でも保存済みのもう片方と
+  // 突き合わせて検証する（開始日≦終了日）。
+  let stampRewardUseFrom: string | null | undefined;
+  let stampRewardUseUntil: string | null | undefined;
+  if (
+    patch.stampRewardUseFrom !== undefined ||
+    patch.stampRewardUseUntil !== undefined
+  ) {
+    const current =
+      patch.stampRewardUseFrom === undefined ||
+      patch.stampRewardUseUntil === undefined
+        ? await getEvent(eventId)
+        : null;
+    if (
+      (patch.stampRewardUseFrom === undefined ||
+        patch.stampRewardUseUntil === undefined) &&
+      !current
+    ) {
+      throw new Error('イベントが見つかりません');
+    }
+    const windows = normalizeRewardWindows(
+      patch.stampRewardUseFrom !== undefined
+        ? patch.stampRewardUseFrom
+        : current?.stampRewardUseFrom,
+      patch.stampRewardUseUntil !== undefined
+        ? patch.stampRewardUseUntil
+        : current?.stampRewardUseUntil,
+    );
+    stampRewardUseFrom = windows.useFrom;
+    stampRewardUseUntil = windows.useUntil;
+  }
   // レビューの項目別評価の項目は検証・正規化してから保存する
   const reviewCategories =
     patch.reviewCategories !== undefined
@@ -715,6 +767,11 @@ export async function updateEvent(
     patch.couponIssuePrice !== undefined
       ? normalizeCouponIssuePrice(patch.couponIssuePrice)
       : undefined;
+  // クーポン設定も検証・正規化してから保存する
+  const couponSettings =
+    patch.couponSettings !== undefined
+      ? normalizeCouponSettings(patch.couponSettings)
+      : undefined;
   const pushPrice =
     patch.pushPrice !== undefined
       ? normalizePushPrice(patch.pushPrice)
@@ -738,6 +795,8 @@ export async function updateEvent(
       ...(stampRewardType !== undefined ? { stampRewardType } : {}),
       ...(stampBenefitText !== undefined ? { stampBenefitText } : {}),
       ...(stampMilestones !== undefined ? { stampMilestones } : {}),
+      ...(stampRewardUseFrom !== undefined ? { stampRewardUseFrom } : {}),
+      ...(stampRewardUseUntil !== undefined ? { stampRewardUseUntil } : {}),
       ...(reviewCategories !== undefined ? { reviewCategories } : {}),
       ...(links !== undefined ? { links } : {}),
       ...(siteDescription !== undefined ? { siteDescription } : {}),
@@ -764,6 +823,7 @@ export async function updateEvent(
       ...(adsSlots !== undefined ? { adsSlots } : {}),
       ...(adsPrice !== undefined ? { adsPrice } : {}),
       ...(couponIssuePrice !== undefined ? { couponIssuePrice } : {}),
+      ...(couponSettings !== undefined ? { couponSettings } : {}),
       ...(pushPrice !== undefined ? { pushPrice } : {}),
       ...(shopMonthlyPrice !== undefined ? { shopMonthlyPrice } : {}),
       updatedAt: FieldValue.serverTimestamp(),

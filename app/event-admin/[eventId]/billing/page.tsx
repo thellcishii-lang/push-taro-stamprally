@@ -243,6 +243,7 @@ export default function EventBillingAdminPage() {
       delistedAt?: string | null;
       closedAt?: string | null;
       source?: string;
+      couponPaid?: boolean;
     }>
   >([]);
   const [billings, setBillings] = useState<ShopBillingItem[]>([]);
@@ -260,6 +261,7 @@ export default function EventBillingAdminPage() {
   const [manualOpenId, setManualOpenId] = useState<string | null>(null);
   const [manualForms, setManualForms] = useState<Record<string, ManualFormState>>({});
   const [manualSavingId, setManualSavingId] = useState<string | null>(null);
+  const [couponPaidSavingId, setCouponPaidSavingId] = useState<string | null>(null);
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (u) => {
@@ -508,6 +510,35 @@ export default function EventBillingAdminPage() {
       }));
     } finally {
       setManualSavingId(null);
+    }
+  };
+
+  // クーポン可（入金確認済み）の切り替え。方式「課金」のときの投稿・公開の
+  // 可否を決める。付け替えると、その参加店発行クーポンの公開状態が
+  // サーバー側で再計算される。
+  const handleCouponPaidToggle = async (exhibitorId: string, paid: boolean) => {
+    setCouponPaidSavingId(exhibitorId);
+    setRowMessages((current) => ({ ...current, [exhibitorId]: '' }));
+    try {
+      await callApi(
+        `/api/events/${eventId}/exhibitors/${exhibitorId}/coupon-paid`,
+        { method: 'POST', body: JSON.stringify({ paid }) },
+      );
+      setExhibitors((current) =>
+        current.map((exhibitor) =>
+          exhibitor.id === exhibitorId
+            ? { ...exhibitor, couponPaid: paid }
+            : exhibitor,
+        ),
+      );
+    } catch (e) {
+      setRowMessages((current) => ({
+        ...current,
+        [exhibitorId]:
+          e instanceof Error ? e.message : adminText(locale, 'billingCouponPaidFailed'),
+      }));
+    } finally {
+      setCouponPaidSavingId(null);
     }
   };
 
@@ -1010,6 +1041,59 @@ export default function EventBillingAdminPage() {
                       </button>
                     </div>
                   )}
+
+                  <div
+                    style={{
+                      marginTop: 14,
+                      borderTop: '1px solid #f1f5f9',
+                      paddingTop: 12,
+                    }}
+                  >
+                    <label
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 8,
+                        fontSize: 14,
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={exhibitor.couponPaid === true}
+                        disabled={couponPaidSavingId === exhibitor.id}
+                        onChange={(e) =>
+                          void handleCouponPaidToggle(exhibitor.id, e.target.checked)
+                        }
+                        style={{ width: 17, height: 17 }}
+                      />
+                      {adminText(locale, 'billingCouponPaidLabel')}
+                      <span
+                        style={{
+                          fontSize: 12,
+                          fontWeight: 700,
+                          padding: '3px 10px',
+                          borderRadius: 999,
+                          color:
+                            exhibitor.couponPaid === true ? '#15803d' : '#b91c1c',
+                          backgroundColor:
+                            exhibitor.couponPaid === true ? '#dcfce7' : '#fee2e2',
+                        }}
+                      >
+                        {adminText(
+                          locale,
+                          exhibitor.couponPaid === true
+                            ? 'billingCouponPaidOn'
+                            : 'billingCouponPaidOff',
+                        )}
+                      </span>
+                      {couponPaidSavingId === exhibitor.id && <ButtonSpinner />}
+                    </label>
+                    <p style={{ fontSize: 12.5, color: '#64748b', marginTop: 6 }}>
+                      {adminText(locale, 'billingCouponPaidNote')}
+                    </p>
+                  </div>
 
                   <div style={{ marginTop: 14 }}>
                     <button

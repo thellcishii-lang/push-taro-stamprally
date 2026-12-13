@@ -42,7 +42,47 @@ export interface StampMilestone {
   rewardType: StampRewardType;
   /** 特典の内容。rewardType が 'benefit' のとき必須 */
   benefitText: string;
+  /**
+   * 使える期間の開始日（JST の 'YYYY-MM-DD'）。null は制限なし。
+   * 特典の「取得」はスタンプ到達そのもの（開催中のスタンプ付与で
+   * 発行される）ため、取得期間はプロジェクトの開催期間が担い、
+   * ここでは発行された特典クーポンの使用期間だけを持つ。
+   * 発行時点の値がクーポンへスナップショットされ、消込時に判定する。
+   */
+  useFrom: string | null;
+  /** 使える期間の終了日（JST の 'YYYY-MM-DD'）。null は制限なし。 */
+  useUntil: string | null;
 }
+
+/**
+ * 参加店がクーポンを投稿するときの方式（プロジェクトごとに主催者が選ぶ）。
+ * - 'immediate': そのまま公開（主催者の承認なしで公開される）
+ * - 'approval': 承認制（主催者が承認するまで公開されない）
+ * - 'paid': 課金（入金確認＋承認で公開）。クーポン可（入金確認済み）の
+ *   参加店だけが投稿でき、承認と入金確認の両方が済むまで公開されない
+ * 参加店発行のクーポンだけに効く。特典（スタンプ達成の自動発行）は
+ * この設定の対象外（主催者の特典設定で決まる）。
+ */
+export type CouponPostingMode = 'immediate' | 'approval' | 'paid';
+
+/**
+ * クーポンの仕組み全体の設定（プロジェクトドキュメントの couponSettings 項目）。
+ * - enabled: 参加店からの投稿のオンオフ。オフの間は参加店からクーポンを
+ *   出せない（公開済みのクーポンはそのまま。主催者・AI編集の作成も止めない）。
+ * - mode: 参加店からの投稿の方式（CouponPostingMode）。
+ * 導入前に作られたプロジェクトには項目自体が無いため、読み取り時は
+ * 既定（enabled: true / mode: 'approval' = 従来どおり全件承認制）に倒す。
+ */
+export interface CouponSettings {
+  enabled: boolean;
+  mode: CouponPostingMode;
+}
+
+/** クーポン設定の既定値（導入前のプロジェクトの従来動作＝全件承認制）。 */
+export const DEFAULT_COUPON_SETTINGS: CouponSettings = {
+  enabled: true,
+  mode: 'approval',
+};
 
 /**
  * 主催者リンク（最大3件）。来場者画面にタイトル付きカードで表示される。
@@ -329,6 +369,24 @@ export interface EventConfig {
    */
   couponIssuePrice: number | null;
   /**
+   * クーポンの仕組み全体の設定（参加店からの投稿のオンオフと投稿方式）。
+   * 主催者が参加店・クーポン管理画面で設定する。参加店発行の公開可否は
+   * この設定と参加店ごとのクーポン可（couponPaid）・発行手数料の
+   * 支払い待ちで決まる（実体は lib/event-coupon.ts）。主催者・AI編集の
+   * 作成と、特典（スタンプ達成の自動発行）はこの設定の影響を受けない。
+   * 導入前に作られたプロジェクトには項目自体が無いため、読み取り時は
+   * 既定（有効・承認制）に倒す。
+   */
+  couponSettings: CouponSettings;
+  /**
+   * 達成特典クーポンの使える期間の開始日（JST の 'YYYY-MM-DD'）。
+   * null は制限なし。発行時点の値がクーポンへスナップショットされ、
+   * 消込時に判定する（実体は lib/event-stamp.ts）。
+   */
+  stampRewardUseFrom: string | null;
+  /** 達成特典クーポンの使える期間の終了日（JST の 'YYYY-MM-DD'）。null は制限なし。 */
+  stampRewardUseUntil: string | null;
+  /**
    * 参加店がプッシュ配信を申請するときの手数料（1回あたり・円）。
    * 主催者が特設サイト編集画面で設定する。未設定（null）は 0 円
    * （無料）として扱う。設定する場合は PUSH_PRICE_MIN〜PUSH_PRICE_MAX
@@ -430,6 +488,8 @@ export interface CreateEventInput {
   stampRewardType?: StampRewardType;
   stampBenefitText?: string;
   stampMilestones?: StampMilestone[];
+  stampRewardUseFrom?: string | null;
+  stampRewardUseUntil?: string | null;
   sequentialStamps?: boolean;
   rankingMinReviews?: number;
   reviewCategories?: string[];
@@ -439,6 +499,7 @@ export interface CreateEventInput {
   adsSlots?: number;
   adsPrice?: number | null;
   couponIssuePrice?: number | null;
+  couponSettings?: CouponSettings;
   pushPrice?: number | null;
   shopMonthlyPrice?: number | null;
   links?: EventLink[];
@@ -721,6 +782,8 @@ export function parseStampMilestones(value: unknown): StampMilestone[] {
       count?: unknown;
       rewardType?: unknown;
       benefitText?: unknown;
+      useFrom?: unknown;
+      useUntil?: unknown;
     };
     if (!isValidStampGoalCount(raw.count)) continue;
     const count = raw.count as number;
@@ -730,7 +793,13 @@ export function parseStampMilestones(value: unknown): StampMilestone[] {
     // 'benefit' で内容が無い特典は発行できないため落とす
     if (rewardType === 'benefit' && !benefitText) continue;
     seen.add(count);
-    milestones.push({ count, rewardType, benefitText });
+    milestones.push({
+      count,
+      rewardType,
+      benefitText,
+      useFrom: parseRewardWindowDate(raw.useFrom),
+      useUntil: parseRewardWindowDate(raw.useUntil),
+    });
   }
   return milestones.sort((a, b) => a.count - b.count);
 }
@@ -754,6 +823,8 @@ export function normalizeStampMilestones(input: unknown): StampMilestone[] {
       count?: unknown;
       rewardType?: unknown;
       benefitText?: unknown;
+      useFrom?: unknown;
+      useUntil?: unknown;
     };
     if (!isValidStampGoalCount(raw.count)) {
       throw new Error(
@@ -767,8 +838,9 @@ export function normalizeStampMilestones(input: unknown): StampMilestone[] {
     const rewardType = normalizeStampRewardType(raw.rewardType);
     const benefitText = normalizeStampBenefitText(raw.benefitText);
     validateStampRewardSettings(rewardType, benefitText);
+    const windows = normalizeRewardWindows(raw.useFrom, raw.useUntil);
     seen.add(count);
-    milestones.push({ count, rewardType, benefitText });
+    milestones.push({ count, rewardType, benefitText, ...windows });
   }
   return milestones.sort((a, b) => a.count - b.count);
 }
@@ -1085,6 +1157,109 @@ export function normalizeCouponIssuePrice(input: unknown): number | null {
     );
   }
   return input as number;
+}
+
+const COUPON_POSTING_MODES: readonly CouponPostingMode[] = [
+  'immediate',
+  'approval',
+  'paid',
+];
+
+function isCouponPostingMode(value: unknown): value is CouponPostingMode {
+  return (
+    typeof value === 'string' &&
+    (COUPON_POSTING_MODES as readonly string[]).includes(value)
+  );
+}
+
+/**
+ * 保存済みのクーポン設定を防御的に読む（読み取り用。throw しない）。
+ * 項目が無い旧プロジェクトや不正な値は既定（有効・承認制）に倒す。
+ * enabled は明示的に false のときだけオフとして読む。
+ */
+export function parseCouponSettings(value: unknown): CouponSettings {
+  if (!value || typeof value !== 'object') return { ...DEFAULT_COUPON_SETTINGS };
+  const record = value as Record<string, unknown>;
+  return {
+    enabled: record.enabled !== false,
+    mode: isCouponPostingMode(record.mode)
+      ? record.mode
+      : DEFAULT_COUPON_SETTINGS.mode,
+  };
+}
+
+/**
+ * クーポン設定の入力を検証して正規化する（書き込み用。不正なら throw）。
+ * 未指定・null は既定値。enabled は真偽値必須、mode は3方式のいずれか。
+ * 片方だけの指定はもう片方を既定で補う。
+ */
+export function normalizeCouponSettings(input: unknown): CouponSettings {
+  if (input === undefined || input === null) {
+    return { ...DEFAULT_COUPON_SETTINGS };
+  }
+  if (typeof input !== 'object') {
+    throw new Error('クーポン設定の形式が不正です');
+  }
+  const record = input as Record<string, unknown>;
+  const enabled =
+    record.enabled === undefined ? DEFAULT_COUPON_SETTINGS.enabled : record.enabled;
+  if (typeof enabled !== 'boolean') {
+    throw new Error('クーポン設定の形式が不正です');
+  }
+  const mode = record.mode === undefined ? DEFAULT_COUPON_SETTINGS.mode : record.mode;
+  if (!isCouponPostingMode(mode)) {
+    throw new Error('クーポンの投稿方式が不正です');
+  }
+  return { enabled, mode };
+}
+
+const REWARD_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * 特典の使用期間の日付を防御的に読む（読み取り用。throw しない）。
+ * 形式が合わなければ null（制限なし）に倒す。
+ */
+export function parseRewardWindowDate(value: unknown): string | null {
+  return typeof value === 'string' && REWARD_DATE_PATTERN.test(value)
+    ? value
+    : null;
+}
+
+function parseRewardWindowInput(
+  value: unknown,
+  label: string,
+): string | null {
+  if (value === undefined || value === null || value === '') return null;
+  if (typeof value !== 'string' || !REWARD_DATE_PATTERN.test(value)) {
+    throw new Error(`${label}の形式が不正です`);
+  }
+  const [year, month, day] = value.split('-').map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day
+  ) {
+    throw new Error(`${label}の日付が不正です`);
+  }
+  return value;
+}
+
+/**
+ * 特典の使用期間（開始日・終了日）の入力を検証して正規化する
+ * （書き込み用。不正なら throw）。未指定は制限なし（null）。
+ * 開始日が終了日より後なら例外。
+ */
+export function normalizeRewardWindows(
+  useFromInput: unknown,
+  useUntilInput: unknown,
+): { useFrom: string | null; useUntil: string | null } {
+  const useFrom = parseRewardWindowInput(useFromInput, '特典の使用期間の開始日');
+  const useUntil = parseRewardWindowInput(useUntilInput, '特典の使用期間の終了日');
+  if (useFrom && useUntil && useFrom > useUntil) {
+    throw new Error('特典の使用期間の終了日は開始日以降を指定してください');
+  }
+  return { useFrom, useUntil };
 }
 
 /** プッシュ配信手数料（1回あたり）の下限・上限（円）。0 は無料。 */

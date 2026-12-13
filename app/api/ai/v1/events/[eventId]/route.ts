@@ -37,6 +37,10 @@ export async function GET(
       endDate: event.endDate,
       defaultLocale: event.defaultLocale,
       couponCap: event.couponCap,
+      // クーポン投稿設定（参加店からの投稿のオンオフ・方式）。AI編集の
+      // 作成はこの設定の影響を受けないが、参加店発行クーポンの状態
+      // （承認待ち・未入金）を読み解くために出す。
+      couponSettings: event.couponSettings,
       portalEnabled: event.portalEnabled,
     },
     siteSettings: pickAiSiteSettings(event),
@@ -53,6 +57,8 @@ export async function GET(
       id: exhibitor.id,
       name: exhibitor.name,
       kind: exhibitor.kind,
+      // クーポン可（入金確認済み）。方式「課金」のときの公開条件の読み解き用。
+      couponPaid: exhibitor.couponPaid,
     })),
   });
 }

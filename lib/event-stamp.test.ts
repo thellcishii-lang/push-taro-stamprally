@@ -17,6 +17,7 @@ import {
   grantStamp,
   grantStampByPlacedQr,
   grantStampByRotatingQr,
+  isFreeCouponUseAllowedOn,
   isRoundCompleted,
   parseStampMethod,
   redeemFreeCoupon,
@@ -116,31 +117,93 @@ describe('buildStampRewardSnapshot（発行クーポンへの特典スナップ�
       buildStampRewardSnapshot({
         stampRewardType: 'free-dish',
         stampBenefitText: '前に特典で使っていた文面',
+        stampRewardUseFrom: null,
+        stampRewardUseUntil: null,
       }),
-    ).toEqual({ rewardType: 'free-dish', benefitText: '' });
+    ).toEqual({
+      rewardType: 'free-dish',
+      benefitText: '',
+      useFrom: null,
+      useUntil: null,
+    });
   });
   it('benefit では種類と内容をそのまま写す', () => {
     expect(
       buildStampRewardSnapshot({
         stampRewardType: 'benefit',
         stampBenefitText: '特製グッズをプレゼント',
+        stampRewardUseFrom: null,
+        stampRewardUseUntil: null,
       }),
-    ).toEqual({ rewardType: 'benefit', benefitText: '特製グッズをプレゼント' });
+    ).toEqual({
+      rewardType: 'benefit',
+      benefitText: '特製グッズをプレゼント',
+      useFrom: null,
+      useUntil: null,
+    });
+  });
+  it('使用期間は種類によらずそのまま写す', () => {
+    expect(
+      buildStampRewardSnapshot({
+        stampRewardType: 'free-dish',
+        stampBenefitText: '',
+        stampRewardUseFrom: '2026-12-20',
+        stampRewardUseUntil: '2027-01-10',
+      }),
+    ).toEqual({
+      rewardType: 'free-dish',
+      benefitText: '',
+      useFrom: '2026-12-20',
+      useUntil: '2027-01-10',
+    });
   });
   it('発行後に設定を変えても、作成済みスナップショットは変わらない', () => {
     const issued = buildStampRewardSnapshot({
       stampRewardType: 'benefit',
       stampBenefitText: '発行時点の特典',
+      stampRewardUseFrom: '2026-12-01',
+      stampRewardUseUntil: '2026-12-31',
     });
     // 設定変更を模して別オブジェクトを作っても issued は不変
     buildStampRewardSnapshot({
       stampRewardType: 'free-dish',
       stampBenefitText: '',
+      stampRewardUseFrom: null,
+      stampRewardUseUntil: null,
     });
     expect(issued).toEqual({
       rewardType: 'benefit',
       benefitText: '発行時点の特典',
+      useFrom: '2026-12-01',
+      useUntil: '2026-12-31',
     });
+  });
+});
+
+describe('isFreeCouponUseAllowedOn（特典クーポンの使用期間判定）', () => {
+  it('制限なし（null）は常に使える', () => {
+    expect(
+      isFreeCouponUseAllowedOn({ useFrom: null, useUntil: null }, '2026-12-13'),
+    ).toBe(true);
+  });
+
+  it('開始日より前は使えず、開始日当日は使える', () => {
+    const coupon = { useFrom: '2026-12-20', useUntil: null };
+    expect(isFreeCouponUseAllowedOn(coupon, '2026-12-19')).toBe(false);
+    expect(isFreeCouponUseAllowedOn(coupon, '2026-12-20')).toBe(true);
+  });
+
+  it('終了日当日は使え、終了日を過ぎると使えない', () => {
+    const coupon = { useFrom: null, useUntil: '2027-01-10' };
+    expect(isFreeCouponUseAllowedOn(coupon, '2027-01-10')).toBe(true);
+    expect(isFreeCouponUseAllowedOn(coupon, '2027-01-11')).toBe(false);
+  });
+
+  it('期間内だけ使える', () => {
+    const coupon = { useFrom: '2026-12-20', useUntil: '2027-01-10' };
+    expect(isFreeCouponUseAllowedOn(coupon, '2026-12-25')).toBe(true);
+    expect(isFreeCouponUseAllowedOn(coupon, '2026-12-01')).toBe(false);
+    expect(isFreeCouponUseAllowedOn(coupon, '2027-02-01')).toBe(false);
   });
 });
 
@@ -164,6 +227,7 @@ describe('協賛（広告専用）アカウントのガード', () => {
     stampMethods: [],
     gpsCheck: false,
     velocityCheck: false,
+    couponPaid: false,
   };
 
   it('協賛アカウントはスタンプを押せない（403）', async () => {
@@ -184,6 +248,78 @@ describe('協賛（広告専用）アカウントのガード', () => {
     });
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.status).toBe(403);
+  });
+});
+
+describe('redeemFreeCoupon: 特典の使用期間', () => {
+  function seedFreeCoupon(
+    store: Map<string, DocData>,
+    data: DocData,
+  ) {
+    store.set(`events/${GRANT_EVENT_ID}/freeCoupons/fc-1`, {
+      memberId: 'member-a',
+      kind: 'stamp',
+      round: 1,
+      rewardType: 'benefit',
+      benefitText: '特典',
+      status: 'active',
+      ...data,
+    });
+  }
+
+  it('使用期間を過ぎた特典クーポンは消込できない（409）', async () => {
+    const { db, store } = createStampFakeDb();
+    seedFreeCoupon(store, { useFrom: '2020-01-01', useUntil: '2020-12-31' });
+    const result = await redeemFreeCoupon(db, {
+      eventId: GRANT_EVENT_ID,
+      exhibitor: fakeExhibitor({}),
+      freeCouponId: 'fc-1',
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.status).toBe(409);
+      expect(result.error).toContain('使用期間外');
+    }
+    expect(
+      store.get(`events/${GRANT_EVENT_ID}/freeCoupons/fc-1`)?.status,
+    ).toBe('active');
+  });
+
+  it('使用期間が始まっていない特典クーポンは消込できない（409）', async () => {
+    const { db, store } = createStampFakeDb();
+    seedFreeCoupon(store, { useFrom: '2999-01-01', useUntil: null });
+    const result = await redeemFreeCoupon(db, {
+      eventId: GRANT_EVENT_ID,
+      exhibitor: fakeExhibitor({}),
+      freeCouponId: 'fc-1',
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.status).toBe(409);
+  });
+
+  it('使用期間内（制限なし含む）は消込できる', async () => {
+    const { db, store } = createStampFakeDb();
+    seedFreeCoupon(store, { useFrom: '2020-01-01', useUntil: '2999-12-31' });
+    const result = await redeemFreeCoupon(db, {
+      eventId: GRANT_EVENT_ID,
+      exhibitor: fakeExhibitor({}),
+      freeCouponId: 'fc-1',
+    });
+    expect(result.ok).toBe(true);
+    expect(
+      store.get(`events/${GRANT_EVENT_ID}/freeCoupons/fc-1`)?.status,
+    ).toBe('used');
+  });
+
+  it('使用期間の項目が無い旧クーポンは制限なしとして消込できる', async () => {
+    const { db, store } = createStampFakeDb();
+    seedFreeCoupon(store, {});
+    const result = await redeemFreeCoupon(db, {
+      eventId: GRANT_EVENT_ID,
+      exhibitor: fakeExhibitor({}),
+      freeCouponId: 'fc-1',
+    });
+    expect(result.ok).toBe(true);
   });
 });
 
@@ -366,6 +502,7 @@ function fakeExhibitor(overrides: Partial<EventExhibitor>): EventExhibitor {
     stampMethods: ['staff'],
     gpsCheck: false,
     velocityCheck: false,
+    couponPaid: false,
     ...overrides,
   };
 }
@@ -765,8 +902,8 @@ describe('grantStamp: 途中の特典（マイルストーン）', () => {
     await grant(db, 'shop-b');
     const card = await getStampCard(db, GRANT_EVENT_ID, 'member-a');
     expect(card?.milestones).toEqual([
-      { count: 2, rewardType: 'free-dish', benefitText: '' },
-      { count: 4, rewardType: 'benefit', benefitText: 'ドリンク1杯' },
+      { count: 2, rewardType: 'free-dish', benefitText: '', useFrom: null, useUntil: null },
+      { count: 4, rewardType: 'benefit', benefitText: 'ドリンク1杯', useFrom: null, useUntil: null },
     ]);
     expect(card?.freeCoupons).toHaveLength(1);
     expect(card?.freeCoupons[0].milestoneCount).toBe(2);

@@ -1,12 +1,15 @@
 // app/api/ai/v1/events/[eventId]/coupons/[couponId]/route.ts
-// AI編集: クーポン1件の編集・公開/非公開の切り替え。
+// AI編集: クーポン1件の編集・公開/非公開の切り替え・削除。
 // 保存は lib/event-coupon.ts の updateCoupon を通す（翻訳の作り直しと
-// 取得/使用期間の検証、公開可否の判定はそちら側）。削除は v1 では
-// 扱わない。
+// 取得/使用期間の検証、公開可否の判定はそちら側）。公開（active）は
+// 公開条件を超えて立てられない: 参加店発行の承認待ち・支払い待ち・
+// 未入金（方式「課金」）クーポンは active: true を渡しても公開されない
+// （承認・入金確認は主催者の操作）。
+// 削除はお客さんの取得記録があるクーポンではできない（409）。
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/firebase-admin';
 import { requireAiEditKey } from '@/lib/event-auth';
-import { getCoupon, updateCoupon } from '@/lib/event-coupon';
+import { deleteCoupon, getCoupon, updateCoupon } from '@/lib/event-coupon';
 import { recordAiEditLog } from '@/lib/event-ai-edit';
 
 export const dynamic = 'force-dynamic';
@@ -87,4 +90,44 @@ export async function PUT(
       { status: 400 },
     );
   }
+}
+
+export async function DELETE(
+  request: Request,
+  { params }: { params: Promise<{ eventId: string; couponId: string }> },
+) {
+  const { eventId, couponId } = await params;
+  const guard = await requireAiEditKey(request, eventId);
+  if ('error' in guard) return guard.error;
+
+  const result = await deleteCoupon(eventId, couponId);
+  if (!result.ok) {
+    if (result.reason === 'not-found') {
+      return NextResponse.json(
+        {
+          error:
+            'そのクーポンは見つかりません。先にクーポン一覧を取得して、idを確認してください。',
+        },
+        { status: 404 },
+      );
+    }
+    return NextResponse.json(
+      {
+        error: `お客さんが取得済みのクーポン（取得 ${result.claimedCount} 件）は削除できません。削除の代わりに PUT で active: false にして非公開にしてください。`,
+        claimedCount: result.claimedCount,
+        redeemedCount: result.redeemedCount,
+      },
+      { status: 409 },
+    );
+  }
+
+  const summary = `クーポンを削除しました（${result.coupon.exhibitorName}：「${result.coupon.title}」）`;
+  await recordAiEditLog(db, eventId, {
+    keyId: guard.keyId,
+    keyLabel: guard.keyLabel,
+    action: 'delete',
+    target: `coupons/${couponId}`,
+    summary,
+  });
+  return NextResponse.json({ ok: true, coupon: result.coupon, summary });
 }

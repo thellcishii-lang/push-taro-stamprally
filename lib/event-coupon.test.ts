@@ -49,9 +49,12 @@ import {
   EventCoupon,
   claimIdFor,
   couponClaimState,
+  evaluateCouponApproval,
   evaluateRedemption,
+  evaluateShopCouponSubmission,
   filterCoupons,
   isCouponCapReached,
+  isCouponPublished,
   isCouponUseAllowedOn,
   jstTodayString,
   memberIdForDevice,
@@ -306,6 +309,7 @@ describe('findCheckpointNumberConflict（番号の重複）', () => {
     stampMethods: ['staff'],
     gpsCheck: false,
     velocityCheck: false,
+    couponPaid: false,
   };
   it('他のチェックポイントが同じ番号を持てば重複', () => {
     const conflict = findCheckpointNumberConflict([base], 'cp-b', 2);
@@ -515,6 +519,147 @@ describe('クーポンの取得・使用期間', () => {
     expect(
       evaluateRedemption({ type: 'organizer' }, windowed, redeemedClaim, '2026-11-30'),
     ).toEqual({ allowed: false, reason: 'already-redeemed' });
+  });
+});
+
+describe('evaluateShopCouponSubmission（参加店の投稿可否と承認待ち判定）', () => {
+  const paidShop = { couponPaid: true };
+  const unpaidShop = { couponPaid: false };
+
+  it('投稿オフでは方式によらず投稿できない', () => {
+    expect(
+      evaluateShopCouponSubmission({ enabled: false, mode: 'immediate' }, paidShop),
+    ).toEqual({ allowed: false, reason: 'coupons-disabled' });
+    expect(
+      evaluateShopCouponSubmission({ enabled: false, mode: 'paid' }, paidShop),
+    ).toEqual({ allowed: false, reason: 'coupons-disabled' });
+  });
+
+  it('そのまま公開は承認なしで投稿できる（未入金でも方式が課金でなければ可）', () => {
+    expect(
+      evaluateShopCouponSubmission({ enabled: true, mode: 'immediate' }, unpaidShop),
+    ).toEqual({ allowed: true, pendingApproval: false });
+  });
+
+  it('承認制は承認待ちになる', () => {
+    expect(
+      evaluateShopCouponSubmission({ enabled: true, mode: 'approval' }, unpaidShop),
+    ).toEqual({ allowed: true, pendingApproval: true });
+  });
+
+  it('課金はクーポン可の参加店だけが投稿でき、承認待ちになる', () => {
+    expect(
+      evaluateShopCouponSubmission({ enabled: true, mode: 'paid' }, paidShop),
+    ).toEqual({ allowed: true, pendingApproval: true });
+    expect(
+      evaluateShopCouponSubmission({ enabled: true, mode: 'paid' }, unpaidShop),
+    ).toEqual({ allowed: false, reason: 'coupon-not-paid' });
+  });
+});
+
+describe('isCouponPublished（公開条件）', () => {
+  const shopApproved = {
+    issuedBy: 'shop' as const,
+    approvalStatus: 'approved' as const,
+    paymentPending: false,
+  };
+
+  it('承認済み・支払い済みは公開できる', () => {
+    expect(
+      isCouponPublished(shopApproved, { enabled: true, mode: 'approval' }, false),
+    ).toBe(true);
+  });
+
+  it('承認待ち・却下は公開できない', () => {
+    expect(
+      isCouponPublished(
+        { ...shopApproved, approvalStatus: 'pending' },
+        { enabled: true, mode: 'approval' },
+        false,
+      ),
+    ).toBe(false);
+    expect(
+      isCouponPublished(
+        { ...shopApproved, approvalStatus: 'rejected' },
+        { enabled: true, mode: 'approval' },
+        false,
+      ),
+    ).toBe(false);
+  });
+
+  it('発行手数料の支払い待ちは公開できない', () => {
+    expect(
+      isCouponPublished(
+        { ...shopApproved, paymentPending: true },
+        { enabled: true, mode: 'immediate' },
+        true,
+      ),
+    ).toBe(false);
+  });
+
+  it('方式「課金」では未入金の参加店発行は公開できず、クーポン可で公開できる', () => {
+    expect(
+      isCouponPublished(shopApproved, { enabled: true, mode: 'paid' }, false),
+    ).toBe(false);
+    expect(
+      isCouponPublished(shopApproved, { enabled: true, mode: 'paid' }, true),
+    ).toBe(true);
+  });
+
+  it('投稿オフでも公開済みクーポンの公開条件は変わらない', () => {
+    expect(
+      isCouponPublished(shopApproved, { enabled: false, mode: 'approval' }, false),
+    ).toBe(true);
+  });
+
+  it('主催者・AI編集の作成は設定・クーポン可の影響を受けない', () => {
+    const adminCoupon = {
+      issuedBy: 'admin' as const,
+      approvalStatus: 'approved' as const,
+      paymentPending: false,
+    };
+    expect(
+      isCouponPublished(adminCoupon, { enabled: false, mode: 'paid' }, false),
+    ).toBe(true);
+  });
+});
+
+describe('evaluateCouponApproval（承認してよいかの判定）', () => {
+  const shopCoupon = { issuedBy: 'shop' as const, paymentPending: false };
+
+  it('支払い待ちは承認できない', () => {
+    expect(
+      evaluateCouponApproval(
+        { ...shopCoupon, paymentPending: true },
+        { enabled: true, mode: 'approval' },
+        true,
+      ),
+    ).toEqual({ allowed: false, reason: 'payment-pending' });
+  });
+
+  it('方式「課金」で未入金は承認できない', () => {
+    expect(
+      evaluateCouponApproval(shopCoupon, { enabled: true, mode: 'paid' }, false),
+    ).toEqual({ allowed: false, reason: 'coupon-not-paid' });
+  });
+
+  it('入金確認済み・支払い待ちでなければ承認できる', () => {
+    expect(
+      evaluateCouponApproval(shopCoupon, { enabled: true, mode: 'paid' }, true),
+    ).toEqual({ allowed: true });
+    expect(
+      evaluateCouponApproval(shopCoupon, { enabled: true, mode: 'approval' }, false),
+    ).toEqual({ allowed: true });
+  });
+
+  it('主催者発行はクーポン可によらず承認できる', () => {
+    expect(
+      evaluateCouponApproval(
+        { issuedBy: 'admin', paymentPending: false },
+        { enabled: true, mode: 'paid' },
+        false,
+      ),
+    ).toEqual({ allowed: true });
   });
 });
 
