@@ -82,6 +82,8 @@ export async function GET(
         closedAt: exhibitor.closedAt,
         // 登録の入口（主催者発行 'admin' / 自己申込 'self'）
         source: exhibitor.source,
+        // クーポン可（入金確認済み）。課金管理画面の切り替え表示用。
+        couponPaid: exhibitor.couponPaid,
       })),
     billings,
     payments: recentPayments,

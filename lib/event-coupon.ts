@@ -16,7 +16,12 @@
 import { createHash } from 'node:crypto';
 import { FieldValue } from 'firebase-admin/firestore';
 import { db } from './firebase-admin';
-import { EVENT_SUBCOLLECTIONS, MAX_COUPONS_PER_EVENT } from './event';
+import {
+  DEFAULT_COUPON_SETTINGS,
+  EVENT_SUBCOLLECTIONS,
+  MAX_COUPONS_PER_EVENT,
+  type CouponSettings,
+} from './event';
 import { getEvent } from './event-store';
 import { normalizeLocale, parseLocalizedTexts, pickLocalizedText, resolveLocale, type Locale } from './i18n';
 import { translateText } from './translate';
@@ -227,6 +232,14 @@ export interface EventExhibitor {
    * 行うか。既定オフ。判定の実施は PR-D。
    */
   velocityCheck: boolean;
+  /**
+   * クーポン可（入金確認済み）かどうか。投稿方式が「課金」のとき、この印が
+   * ある参加店だけがクーポンを投稿でき、その参加店発行クーポンの公開条件に
+   * なる。入金確認（Stripe の支払い完了・手動入金・課金管理画面の切り替え）
+   * で立て、未払い確定（掲載停止）で下ろす。旧ドキュメント（項目なし）は
+   * false（未入金）として扱う。
+   */
+  couponPaid: boolean;
 }
 
 export function mapExhibitor(
@@ -261,6 +274,7 @@ export function mapExhibitor(
     ),
     gpsCheck: data.gpsCheck === true,
     velocityCheck: data.velocityCheck === true,
+    couponPaid: data.couponPaid === true,
   };
 }
 
@@ -586,6 +600,7 @@ export async function createExhibitor(
     stampMethods: defaultStampMethods(kind),
     gpsCheck: false,
     velocityCheck: false,
+    couponPaid: false,
   };
   // hasAccessCode / delistedAt / closedAt はドキュメントの実フィールドから
   // 導く表示用の値で、作成時に保存するのは実フィールド（email / address /
@@ -612,6 +627,161 @@ export async function getExhibitor(
   const doc = await exhibitorsRef(eventId).doc(exhibitorId).get();
   if (!doc.exists) return null;
   return mapExhibitor(doc.id, doc.data()!);
+}
+
+export type ShopCouponSubmissionDecision =
+  | { allowed: true; pendingApproval: boolean }
+  | { allowed: false; reason: 'coupons-disabled' | 'coupon-not-paid' };
+
+/**
+ * 参加店がクーポンを投稿できるかと、投稿した場合に承認待ちになるかの
+ * 判定（純粋関数・テスト対象）。プロジェクトのクーポン設定
+ * （lib/event.ts の CouponSettings）が正本:
+ * - 参加店からの投稿がオフなら出せない。
+ * - 方式「課金」では、クーポン可（couponPaid）の参加店だけが出せる。
+ * - 方式「承認制」と「課金」は主催者の承認待ちになる。
+ *   「そのまま公開」は承認なしで公開される。
+ * 主催者・AI編集の作成はこの判定を通らない（従来どおり即公開）。
+ * 特典（スタンプ達成の自動発行）も対象外。
+ * 発行手数料（couponIssuePrice）の支払い待ちはこれとは別に効く。
+ */
+export function evaluateShopCouponSubmission(
+  settings: CouponSettings,
+  exhibitor: Pick<EventExhibitor, 'couponPaid'>,
+): ShopCouponSubmissionDecision {
+  if (!settings.enabled) {
+    return { allowed: false, reason: 'coupons-disabled' };
+  }
+  if (settings.mode === 'paid' && !exhibitor.couponPaid) {
+    return { allowed: false, reason: 'coupon-not-paid' };
+  }
+  return {
+    allowed: true,
+    pendingApproval: settings.mode !== 'immediate',
+  };
+}
+
+/**
+ * クーポンを公開（active）してよいかの判定（純粋関数・テスト対象）。
+ * 公開条件は「承認済み」かつ「発行手数料の支払い待ちでない」こと。
+ * 参加店発行のクーポンは、方式「課金」の間はさらにクーポン可
+ * （couponPaid）が要る。主催者・AI編集の作成（issuedBy: 'admin'）は
+ * 設定・クーポン可の影響を受けず、承認済み（常に）で公開される。
+ * 投稿のオンオフ（enabled）は公開済みクーポンには効かない。
+ */
+export function isCouponPublished(
+  coupon: Pick<EventCoupon, 'issuedBy' | 'approvalStatus' | 'paymentPending'>,
+  settings: CouponSettings,
+  couponPaid: boolean,
+): boolean {
+  if (coupon.approvalStatus !== 'approved') return false;
+  if (coupon.paymentPending) return false;
+  if (coupon.issuedBy === 'shop' && settings.mode === 'paid' && !couponPaid) {
+    return false;
+  }
+  return true;
+}
+
+export type CouponApprovalDecision =
+  | { allowed: true }
+  | {
+      allowed: false;
+      reason: 'payment-pending' | 'coupon-not-paid';
+    };
+
+/**
+ * 主催者がクーポンを承認してよいかの判定（純粋関数・テスト対象）。
+ * 発行手数料の支払い待ち、または方式「課金」で未入金（クーポン可でない
+ * 参加店発行）のクーポンは承認できない（先に入金確認が要る）。
+ * 却下はこの判定を通らない（却下は削除で、取得記録がある場合だけ止まる）。
+ */
+export function evaluateCouponApproval(
+  coupon: Pick<EventCoupon, 'issuedBy' | 'paymentPending'>,
+  settings: CouponSettings,
+  couponPaid: boolean,
+): CouponApprovalDecision {
+  if (coupon.paymentPending) {
+    return { allowed: false, reason: 'payment-pending' };
+  }
+  if (coupon.issuedBy === 'shop' && settings.mode === 'paid' && !couponPaid) {
+    return { allowed: false, reason: 'coupon-not-paid' };
+  }
+  return { allowed: true };
+}
+
+/**
+ * 1参加店分のクーポンの公開状態を、現在の設定・クーポン可・承認・
+ * 支払い待ちから再計算して保存する。クーポン可の付け替えと設定変更の
+ * 後に呼ぶ。主催者・AI編集のクーポンは設定・クーポン可で公開状態が
+ * 変わらないため触らない（手動の非公開化を再計算で戻さない）。
+ */
+export async function refreshCouponPublicationForExhibitor(
+  eventId: string,
+  exhibitorId: string,
+): Promise<void> {
+  const [event, exhibitor, coupons] = await Promise.all([
+    getEvent(eventId),
+    getExhibitor(eventId, exhibitorId),
+    listCoupons(eventId),
+  ]);
+  const settings = event?.couponSettings ?? DEFAULT_COUPON_SETTINGS;
+  const couponPaid = exhibitor?.couponPaid === true;
+  const targets = coupons.filter(
+    (coupon) => coupon.exhibitorId === exhibitorId && coupon.issuedBy === 'shop',
+  );
+  await Promise.all(
+    targets.map(async (coupon) => {
+      const published = isCouponPublished(coupon, settings, couponPaid);
+      if (published !== coupon.active) {
+        await couponsRef(eventId).doc(coupon.id).update({ active: published });
+      }
+    }),
+  );
+}
+
+/** プロジェクト内の全クーポンの公開状態を再計算する（クーポン設定変更後に呼ぶ）。 */
+export async function refreshCouponPublicationForEvent(
+  eventId: string,
+): Promise<void> {
+  const [event, exhibitors, coupons] = await Promise.all([
+    getEvent(eventId),
+    listExhibitors(eventId),
+    listCoupons(eventId),
+  ]);
+  const settings = event?.couponSettings ?? DEFAULT_COUPON_SETTINGS;
+  const paidByExhibitor = new Map(
+    exhibitors.map((exhibitor) => [exhibitor.id, exhibitor.couponPaid]),
+  );
+  await Promise.all(
+    coupons
+      .filter((coupon) => coupon.issuedBy === 'shop')
+      .map(async (coupon) => {
+        const published = isCouponPublished(
+          coupon,
+          settings,
+          paidByExhibitor.get(coupon.exhibitorId) === true,
+        );
+        if (published !== coupon.active) {
+          await couponsRef(eventId).doc(coupon.id).update({ active: published });
+        }
+      }),
+  );
+}
+
+/**
+ * 参加店のクーポン可（入金確認済み）を立て下げし、その参加店の
+ * クーポンの公開状態を再計算する（課金管理画面の切り替え・入金確認・
+ * 未払い確定の復旧/停止から呼ぶ）。方式「課金」で false にすると
+ * その参加店発行のクーポンは非公開になり、true にすると承認済み・
+ * 手数料支払い済みのものが公開に戻る。
+ */
+export async function setExhibitorCouponPaid(
+  eventId: string,
+  exhibitorId: string,
+  couponPaid: boolean,
+): Promise<void> {
+  await exhibitorsRef(eventId).doc(exhibitorId).update({ couponPaid });
+  await refreshCouponPublicationForExhibitor(eventId, exhibitorId);
 }
 
 // ─── 場所QRコード（スタンプ認証） ───
@@ -834,8 +1004,13 @@ export async function createCoupon(
     titleI18n,
     descriptionI18n,
     keywords: (input.keywords ?? []).map((k) => k.trim()).filter(Boolean),
-    // 支払い待ち・承認待ちの間は無効で作る（来場者に見せず、取得もさせない）
-    active: !paymentPending && approvalStatus === 'approved',
+    // 公開は承認・手数料の支払い・クーポン可（方式「課金」の参加店発行）が
+    // すべて揃ったときだけ（isCouponPublished が正本）
+    active: isCouponPublished(
+      { issuedBy, approvalStatus, paymentPending },
+      event?.couponSettings ?? DEFAULT_COUPON_SETTINGS,
+      exhibitor.couponPaid,
+    ),
     issuedBy,
     paymentPending,
     feeAmount: paymentPending ? (input.feeAmount ?? null) : null,
@@ -900,16 +1075,18 @@ export interface UpdateCouponInput {
 }
 
 /**
- * クーポンの編集（AI編集 API 用に追加。管理画面には従来クーポン編集
- * 自体が無い）。タイトル・説明を変えた場合は翻訳を作り直す
- * （createCoupon と同じ作法）。取得・使用期間は未指定の項目を現在値で
- * 埋めてから、作成時と同じ検証（normalizeCouponWindows）を通す。
- * 参加店の付け替えは扱わない。無ければ null を返す。
+ * クーポンの編集（AI編集 API と参加店の自店編集で使う）。
+ * タイトル・説明を変えた場合は翻訳を作り直す（createCoupon と同じ作法）。
+ * 取得・使用期間は未指定の項目を現在値で埋めてから、作成時と同じ検証
+ * （normalizeCouponWindows）を通す。参加店の付け替え・発行元・
+ * 支払い待ち・承認状態は扱わない（そのまま保持する。承認済み
+ * クーポンの編集で承認待ちには戻らない）。
  *
- * 公開（active=true）への切り替えは、主催者の操作として扱う:
- * - 発行手数料の支払い待ち（paymentPending）の間は公開できない
- * - 却下済み（approvalStatus='rejected'）は公開できない
- * - 承認待ち（'pending'）の参加店クーポンは、公開操作が承認を兼ねる
+ * 公開（active）は公開条件（isCouponPublished）を超えて立てられない:
+ * 承認待ち・支払い待ち・未入金（方式「課金」）のクーポンは
+ * active: true を渡されても公開されない（承認・入金確認は主催者の
+ * 操作でしか解消できない）。active: false の非公開化はそのまま効く。
+ * 無ければ null を返す。
  */
 export async function updateCoupon(
   eventId: string,
@@ -940,26 +1117,22 @@ export async function updateCoupon(
       input.useUntil !== undefined ? input.useUntil : existing.useUntil,
   });
 
-  let active = existing.active;
-  let approvalStatus = existing.approvalStatus;
-  if (input.active !== undefined && input.active !== existing.active) {
-    if (input.active) {
-      if (existing.paymentPending) {
-        throw new Error(
-          '発行手数料の支払い待ちのクーポンは公開できません。支払いの確認が済んでから公開してください',
-        );
-      }
-      if (existing.approvalStatus === 'rejected') {
-        throw new Error(
-          '却下されたクーポンは公開できません。管理画面で内容を確認してください',
-        );
-      }
-      approvalStatus = 'approved';
-      active = true;
-    } else {
-      active = false;
-    }
-  }
+  const approvalStatus = existing.approvalStatus;
+  // 公開条件を満たさないクーポンは、active: true を渡されても公開しない
+  // （承認・入金確認は主催者の操作でしか解消できない）。
+  const [event, exhibitor] = await Promise.all([
+    getEvent(eventId),
+    getExhibitor(eventId, existing.exhibitorId),
+  ]);
+  const publishable = isCouponPublished(
+    existing,
+    event?.couponSettings ?? DEFAULT_COUPON_SETTINGS,
+    exhibitor?.couponPaid === true,
+  );
+  const active =
+    input.active !== undefined
+      ? input.active && publishable
+      : existing.active && publishable;
 
   const titleChanged = title !== existing.title;
   const descriptionChanged = description !== existing.description;
@@ -998,8 +1171,9 @@ export async function updateCoupon(
 
 /**
  * 支払い待ちクーポンの支払いを確定する（発行手数料の支払い確認後に呼ぶ）。
- * 支払い待ちでなくなるが、公開（active）になるのは主催者承認も済んだ
- * ときだけ。既に確定済みなら何もしない（冪等）。
+ * 支払い待ちでなくなるが、公開（active）になるのは承認とクーポン可
+ * （方式「課金」の参加店発行）も済んだときだけ。既に確定済みなら
+ * 何もしない（冪等）。
  * 戻り値は「今回支払いを確定したか」。クーポンが無い・支払い待ちでない
  * 場合は false。
  */
@@ -1012,16 +1186,29 @@ export async function activatePaidCoupon(
   if (!doc.exists) return false;
   const data = doc.data();
   if (data?.paymentPending !== true) return false;
-  const approved = parseCouponApprovalStatus(data?.approvalStatus) === 'approved';
-  await ref.update({ active: approved, paymentPending: false });
+  const coupon = mapCoupon(doc.id, data!);
+  const [event, exhibitor] = await Promise.all([
+    getEvent(eventId),
+    getExhibitor(eventId, coupon.exhibitorId),
+  ]);
+  const published = isCouponPublished(
+    { ...coupon, paymentPending: false },
+    event?.couponSettings ?? DEFAULT_COUPON_SETTINGS,
+    exhibitor?.couponPaid === true,
+  );
+  await ref.update({ active: published, paymentPending: false });
   return true;
 }
 
 /**
  * 主催者承認の結果を反映する。
- * - 承認: 承認状態を 'approved' にし、支払い待ちでなければ公開する。
- * - 却下: 承認状態を 'rejected' にし、公開しない（支払い済みでも公開
- *   されない。支払い自体の記録は課金側に残る）。
+ * - 承認: 承認状態を 'approved' にし、公開条件（支払い待ちでない・
+ *   方式「課金」ならクーポン可）が揃えば公開する。承認してよいかの
+ *   判定（支払い待ち・未入金の 409）は呼び出し側が
+ *   evaluateCouponApproval で行う。
+ * - 却下: 承認状態を 'rejected' にし、公開しない。管理画面の却下は
+ *   削除（deleteCoupon）で行うため、こちらは旧ドキュメントの読み取りと
+ *   互換のために残す。
  * クーポンが無ければ null。
  */
 export async function setCouponApproval(
@@ -1032,12 +1219,53 @@ export async function setCouponApproval(
   const ref = couponsRef(eventId).doc(couponId);
   const doc = await ref.get();
   if (!doc.exists) return null;
-  const paymentPending = doc.data()?.paymentPending === true;
+  const coupon = mapCoupon(doc.id, doc.data()!);
+  const [event, exhibitor] = await Promise.all([
+    getEvent(eventId),
+    getExhibitor(eventId, coupon.exhibitorId),
+  ]);
+  const published = isCouponPublished(
+    { ...coupon, approvalStatus: decision },
+    event?.couponSettings ?? DEFAULT_COUPON_SETTINGS,
+    exhibitor?.couponPaid === true,
+  );
   await ref.update({
     approvalStatus: decision,
-    active: decision === 'approved' && !paymentPending,
+    active: published,
   });
   return getCoupon(eventId, couponId);
+}
+
+export type DeleteCouponResult =
+  | { ok: true; coupon: EventCoupon }
+  | { ok: false; reason: 'not-found' }
+  | {
+      ok: false;
+      reason: 'has-claims';
+      coupon: EventCoupon;
+      claimedCount: number;
+      redeemedCount: number;
+    };
+
+/**
+ * クーポンの削除（主催者の却下・参加店の自店削除・AI編集の削除で使う）。
+ * お客さんの取得記録（claims）が残っているクーポンは消さない
+ * （取得済みのクーポンはお客さんの手元にある資産で、消すと消込・集計の
+ * 履歴が壊れる）。その場合は非公開化（active: false）で代替してもらう。
+ * 削除するのは coupons のドキュメントだけ（claims は件数0が前提）。
+ */
+export async function deleteCoupon(
+  eventId: string,
+  couponId: string,
+): Promise<DeleteCouponResult> {
+  const coupon = await getCoupon(eventId, couponId);
+  if (!coupon) return { ok: false, reason: 'not-found' };
+  const counts = await countClaimsByCoupon(eventId, couponId);
+  if (counts.claimedCount > 0) {
+    return { ok: false, reason: 'has-claims', coupon, ...counts };
+  }
+  await couponsRef(eventId).doc(couponId).delete();
+  return { ok: true, coupon };
 }
 
 // ─── 取得 ───
@@ -1161,6 +1389,29 @@ export function tallyClaimsByCoupon(
     tally.set(claim.couponId, counts);
   }
   return tally;
+}
+
+/** 1クーポン分の取得・消込件数を返す（削除可否の判定用）。
+ * claims ドキュメントは couponId を保持するので、そのクーポンの分だけを
+ * 1クエリで読む。 */
+export async function countClaimsByCoupon(
+  eventId: string,
+  couponId: string,
+): Promise<CouponClaimCounts> {
+  const snap = await eventRef(eventId)
+    .collection(EVENT_SUBCOLLECTIONS.claims)
+    .where('couponId', '==', couponId)
+    .get();
+  const tally = tallyClaimsByCoupon(
+    snap.docs.map((doc) => {
+      const data = doc.data();
+      return {
+        couponId: String(data.couponId ?? ''),
+        status: (data.status === 'redeemed' ? 'redeemed' : 'claimed') as EventClaim['status'],
+      };
+    }),
+  );
+  return tally.get(couponId) ?? { claimedCount: 0, redeemedCount: 0 };
 }
 
 /** 1出店者分の取得・消込件数をクーポンごとに返す（出店者画面の件数表示用）。

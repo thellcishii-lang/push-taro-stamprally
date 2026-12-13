@@ -13,6 +13,7 @@ import {
   UpdateEventInput,
 } from '@/lib/event-store';
 import { canDeleteEvent } from '@/lib/event';
+import { refreshCouponPublicationForEvent } from '@/lib/event-coupon';
 import { isAdsActionAllowed, resolveAdsOptionEnabled } from '@/lib/event-ads';
 import {
   listUnifiedPortalMemberIds,
@@ -54,6 +55,8 @@ const EDITABLE_FIELDS: Array<keyof UpdateEventInput> = [
   'stampRewardType',
   'stampBenefitText',
   'stampMilestones',
+  'stampRewardUseFrom',
+  'stampRewardUseUntil',
   'sequentialStamps',
   'rankingMinReviews',
   'reviewCategories',
@@ -65,6 +68,9 @@ const EDITABLE_FIELDS: Array<keyof UpdateEventInput> = [
   'adsEnabled',
   'adsSlots',
   'adsPrice',
+  // クーポン投稿設定（全体オンオフ・投稿方式）。保存先は参加店・クーポン
+  // 管理画面で、部分更新で受ける。検証・正規化は updateEvent 側。
+  'couponSettings',
   // subscriberCap は含めない: 料金（契約枠）の軸のため、変更は運営側のみ
   // （/api/admin/events/[eventId]）。
   'backupRetentionDays',
@@ -153,6 +159,12 @@ export async function PATCH(
 
   try {
     await updateEvent(eventId, patch as UpdateEventInput);
+    // クーポン投稿設定が変わったら、参加店発行クーポンの公開状態を
+    // 新しい方式・クーポン可で再計算する（方式「課金」への切替で
+    // 未入金店のクーポンを非公開にし、戻したら公開に戻す）。
+    if (patch.couponSettings !== undefined) {
+      await refreshCouponPublicationForEvent(eventId);
+    }
     const updated = await getEvent(eventId);
     return NextResponse.json({ event: updated });
   } catch (error) {

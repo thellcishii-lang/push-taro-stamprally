@@ -58,6 +58,8 @@ interface MilestoneRow {
   count: string;
   rewardType: 'free-dish' | 'benefit';
   benefitText: string;
+  useFrom: string;
+  useUntil: string;
 }
 
 /** API から読んだ途中の特典を編集行に変換する（不正な要素は落とす）。 */
@@ -70,12 +72,16 @@ function toMilestoneRows(value: unknown): MilestoneRow[] {
       count?: unknown;
       rewardType?: unknown;
       benefitText?: unknown;
+      useFrom?: unknown;
+      useUntil?: unknown;
     };
     if (typeof raw.count !== 'number') continue;
     rows.push({
       count: String(raw.count),
       rewardType: raw.rewardType === 'benefit' ? 'benefit' : 'free-dish',
       benefitText: typeof raw.benefitText === 'string' ? raw.benefitText : '',
+      useFrom: typeof raw.useFrom === 'string' ? raw.useFrom : '',
+      useUntil: typeof raw.useUntil === 'string' ? raw.useUntil : '',
     });
   }
   return rows;
@@ -172,6 +178,8 @@ export default function EventSettingsAdminPage() {
   const [stampGoalCount, setStampGoalCount] = useState(5);
   const [stampRewardType, setStampRewardType] = useState<'free-dish' | 'benefit'>('free-dish');
   const [stampBenefitText, setStampBenefitText] = useState('');
+  const [stampRewardUseFrom, setStampRewardUseFrom] = useState('');
+  const [stampRewardUseUntil, setStampRewardUseUntil] = useState('');
   const [sequentialStamps, setSequentialStamps] = useState(false);
   const [stampMilestones, setStampMilestones] = useState<MilestoneRow[]>([]);
   const [stampGoalMessage, setStampGoalMessage] = useState('');
@@ -255,6 +263,16 @@ export default function EventSettingsAdminPage() {
       if (typeof data.event?.stampBenefitText === 'string') {
         setStampBenefitText(data.event.stampBenefitText);
       }
+      setStampRewardUseFrom(
+        typeof data.event?.stampRewardUseFrom === 'string'
+          ? data.event.stampRewardUseFrom
+          : '',
+      );
+      setStampRewardUseUntil(
+        typeof data.event?.stampRewardUseUntil === 'string'
+          ? data.event.stampRewardUseUntil
+          : '',
+      );
       if (typeof data.event?.sequentialStamps === 'boolean') {
         setSequentialStamps(data.event.sequentialStamps);
       }
@@ -346,7 +364,7 @@ export default function EventSettingsAdminPage() {
   const addMilestoneRow = () => {
     setStampMilestones((rows) => [
       ...rows,
-      { count: '', rewardType: 'free-dish', benefitText: '' },
+      { count: '', rewardType: 'free-dish', benefitText: '', useFrom: '', useUntil: '' },
     ]);
   };
 
@@ -365,6 +383,8 @@ export default function EventSettingsAdminPage() {
       count: number;
       rewardType: 'free-dish' | 'benefit';
       benefitText: string;
+      useFrom: string | null;
+      useUntil: string | null;
     }> = [];
     const seenMilestoneCounts = new Set<number>();
     for (const row of stampMilestones) {
@@ -387,6 +407,8 @@ export default function EventSettingsAdminPage() {
         count,
         rewardType: row.rewardType,
         benefitText: row.benefitText.trim(),
+        useFrom: row.useFrom || null,
+        useUntil: row.useUntil || null,
       });
     }
     setStampGoalSaving(true);
@@ -398,6 +420,8 @@ export default function EventSettingsAdminPage() {
           stampGoalCount,
           stampRewardType,
           stampBenefitText,
+          stampRewardUseFrom: stampRewardUseFrom || null,
+          stampRewardUseUntil: stampRewardUseUntil || null,
           sequentialStamps,
           stampMilestones: milestonePayload,
         }),
@@ -413,6 +437,16 @@ export default function EventSettingsAdminPage() {
       if (typeof data.event?.stampBenefitText === 'string') {
         setStampBenefitText(data.event.stampBenefitText);
       }
+      setStampRewardUseFrom(
+        typeof data.event?.stampRewardUseFrom === 'string'
+          ? data.event.stampRewardUseFrom
+          : '',
+      );
+      setStampRewardUseUntil(
+        typeof data.event?.stampRewardUseUntil === 'string'
+          ? data.event.stampRewardUseUntil
+          : '',
+      );
       if (typeof data.event?.sequentialStamps === 'boolean') {
         setSequentialStamps(data.event.sequentialStamps);
       }
@@ -827,6 +861,27 @@ export default function EventSettingsAdminPage() {
           <p style={{ fontSize: 12.5, color: '#64748b', margin: '12px 0 0' }}>
             {adminText(locale, 'stampRewardNote')}
           </p>
+          <label style={{ ...labelStyle, marginTop: 16 }}>
+            {adminText(locale, 'stampRewardUseFromLabel')}
+            <input
+              style={inputStyle}
+              type="date"
+              value={stampRewardUseFrom}
+              onChange={(e) => setStampRewardUseFrom(e.target.value)}
+            />
+          </label>
+          <label style={{ ...labelStyle, marginTop: 12 }}>
+            {adminText(locale, 'stampRewardUseUntilLabel')}
+            <input
+              style={inputStyle}
+              type="date"
+              value={stampRewardUseUntil}
+              onChange={(e) => setStampRewardUseUntil(e.target.value)}
+            />
+          </label>
+          <p style={{ fontSize: 12.5, color: '#64748b', margin: '8px 0 0' }}>
+            {adminText(locale, 'stampRewardWindowNote')}
+          </p>
           <label
             style={{
               display: 'flex',
@@ -939,6 +994,41 @@ export default function EventSettingsAdminPage() {
                       />
                     </label>
                   )}
+                  <div
+                    style={{
+                      display: 'flex',
+                      gap: 8,
+                      flexWrap: 'wrap',
+                      marginTop: 12,
+                    }}
+                  >
+                    <label
+                      style={{ fontSize: 12.5, fontWeight: 600, flex: '1 1 160px' }}
+                    >
+                      {adminText(locale, 'stampMilestoneUseFromLabel')}
+                      <input
+                        style={{ ...inputStyle, marginTop: 4 }}
+                        type="date"
+                        value={row.useFrom}
+                        onChange={(e) =>
+                          updateMilestoneRow(i, 'useFrom', e.target.value)
+                        }
+                      />
+                    </label>
+                    <label
+                      style={{ fontSize: 12.5, fontWeight: 600, flex: '1 1 160px' }}
+                    >
+                      {adminText(locale, 'stampMilestoneUseUntilLabel')}
+                      <input
+                        style={{ ...inputStyle, marginTop: 4 }}
+                        type="date"
+                        value={row.useUntil}
+                        onChange={(e) =>
+                          updateMilestoneRow(i, 'useUntil', e.target.value)
+                        }
+                      />
+                    </label>
+                  </div>
                   {exceedsGoal && (
                     <p
                       style={{

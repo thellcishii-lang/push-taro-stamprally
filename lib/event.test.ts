@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  DEFAULT_COUPON_SETTINGS,
   EventConfig,
   MAX_CONCURRENT_EVENTS,
   canCreateAnotherEvent,
@@ -22,7 +23,9 @@ import {
   normalizeAdsPrice,
   normalizeAdsSlots,
   normalizeCouponIssuePrice,
+  normalizeCouponSettings,
   normalizePushPrice,
+  normalizeRewardWindows,
   normalizeReviewCategories,
   normalizeShopMonthlyPrice,
   normalizeStampBenefitText,
@@ -31,7 +34,9 @@ import {
   parseAdsPrice,
   parseAdsSlots,
   parseCouponIssuePrice,
+  parseCouponSettings,
   parseLoginBonusDays,
+  parseRewardWindowDate,
   parsePushPrice,
   parseShopMonthlyPrice,
   parseRankingMinReviews,
@@ -272,8 +277,8 @@ describe('途中の特典（stampMilestones）', () => {
         { count: 2, rewardType: 'free-dish', benefitText: '' },
       ]),
     ).toEqual([
-      { count: 2, rewardType: 'free-dish', benefitText: '' },
-      { count: 5, rewardType: 'benefit', benefitText: 'グッズ進呈' },
+      { count: 2, rewardType: 'free-dish', benefitText: '', useFrom: null, useUntil: null },
+      { count: 5, rewardType: 'benefit', benefitText: 'グッズ進呈', useFrom: null, useUntil: null },
     ]);
   });
   it('読み取り時は未設定・配列でない値を空配列に倒す', () => {
@@ -298,8 +303,8 @@ describe('途中の特典（stampMilestones）', () => {
       ]),
     ).toEqual([
       // 未知の種類は従来種別（free-dish）に倒して残る
-      { count: 4, rewardType: 'free-dish', benefitText: '' },
-      { count: 6, rewardType: 'free-dish', benefitText: '' },
+      { count: 4, rewardType: 'free-dish', benefitText: '', useFrom: null, useUntil: null },
+      { count: 6, rewardType: 'free-dish', benefitText: '', useFrom: null, useUntil: null },
     ]);
   });
   it('読み取り時は同じ個数が複数あれば最初の1件を採用する', () => {
@@ -308,7 +313,7 @@ describe('途中の特典（stampMilestones）', () => {
         { count: 3, rewardType: 'benefit', benefitText: '最初の特典' },
         { count: 3, rewardType: 'free-dish', benefitText: '' },
       ]),
-    ).toEqual([{ count: 3, rewardType: 'benefit', benefitText: '最初の特典' }]);
+    ).toEqual([{ count: 3, rewardType: 'benefit', benefitText: '最初の特典', useFrom: null, useUntil: null }]);
   });
   it('書き込み時は未指定を空配列にし、有効な入力を昇順で正規化する', () => {
     expect(normalizeStampMilestones(undefined)).toEqual([]);
@@ -319,8 +324,8 @@ describe('途中の特典（stampMilestones）', () => {
         { count: 2, rewardType: 'free-dish' },
       ]),
     ).toEqual([
-      { count: 2, rewardType: 'free-dish', benefitText: '' },
-      { count: 5, rewardType: 'benefit', benefitText: 'グッズ進呈' },
+      { count: 2, rewardType: 'free-dish', benefitText: '', useFrom: null, useUntil: null },
+      { count: 5, rewardType: 'benefit', benefitText: 'グッズ進呈', useFrom: null, useUntil: null },
     ]);
   });
   it('書き込み時は不正な入力を throw する', () => {
@@ -592,6 +597,194 @@ describe('店舗手数料（couponIssuePrice / pushPrice）', () => {
     expect(normalizePushPrice(3000)).toBe(3000);
     expect(() => normalizePushPrice(-1)).toThrow();
     expect(() => normalizePushPrice(100.5)).toThrow();
+  });
+});
+
+describe('クーポン投稿設定（couponSettings）', () => {
+  it('既定は有効・承認制（導入前の全件承認制を保つ）', () => {
+    expect(DEFAULT_COUPON_SETTINGS).toEqual({ enabled: true, mode: 'approval' });
+  });
+
+  it('parse は項目が無い旧プロジェクトを既定に倒す', () => {
+    expect(parseCouponSettings(undefined)).toEqual(DEFAULT_COUPON_SETTINGS);
+    expect(parseCouponSettings(null)).toEqual(DEFAULT_COUPON_SETTINGS);
+    expect(parseCouponSettings('paid')).toEqual(DEFAULT_COUPON_SETTINGS);
+    expect(parseCouponSettings({})).toEqual(DEFAULT_COUPON_SETTINGS);
+  });
+
+  it('parse は保存済みの値をそのまま読む', () => {
+    expect(parseCouponSettings({ enabled: false, mode: 'paid' })).toEqual({
+      enabled: false,
+      mode: 'paid',
+    });
+    expect(parseCouponSettings({ enabled: true, mode: 'immediate' })).toEqual({
+      enabled: true,
+      mode: 'immediate',
+    });
+  });
+
+  it('parse は enabled が明示的な false のときだけオフとして読む', () => {
+    expect(parseCouponSettings({ enabled: 'no', mode: 'approval' })).toEqual({
+      enabled: true,
+      mode: 'approval',
+    });
+  });
+
+  it('parse は不正な mode を既定（承認制）に倒す', () => {
+    expect(parseCouponSettings({ enabled: false, mode: 'secret' })).toEqual({
+      enabled: false,
+      mode: 'approval',
+    });
+  });
+
+  it('normalize は未指定を既定値として通す', () => {
+    expect(normalizeCouponSettings(undefined)).toEqual(DEFAULT_COUPON_SETTINGS);
+    expect(normalizeCouponSettings(null)).toEqual(DEFAULT_COUPON_SETTINGS);
+    expect(normalizeCouponSettings({})).toEqual(DEFAULT_COUPON_SETTINGS);
+  });
+
+  it('normalize は3方式すべてを受け付ける', () => {
+    expect(normalizeCouponSettings({ enabled: true, mode: 'immediate' })).toEqual({
+      enabled: true,
+      mode: 'immediate',
+    });
+    expect(normalizeCouponSettings({ enabled: false, mode: 'approval' })).toEqual({
+      enabled: false,
+      mode: 'approval',
+    });
+    expect(normalizeCouponSettings({ enabled: true, mode: 'paid' })).toEqual({
+      enabled: true,
+      mode: 'paid',
+    });
+  });
+
+  it('normalize は片方だけの指定を既定で補う', () => {
+    expect(normalizeCouponSettings({ mode: 'paid' })).toEqual({
+      enabled: true,
+      mode: 'paid',
+    });
+    expect(normalizeCouponSettings({ enabled: false })).toEqual({
+      enabled: false,
+      mode: 'approval',
+    });
+  });
+
+  it('normalize は不正な形式を弾く', () => {
+    expect(() => normalizeCouponSettings('paid')).toThrow(
+      'クーポン設定の形式が不正です',
+    );
+    expect(() => normalizeCouponSettings({ enabled: 'yes' })).toThrow(
+      'クーポン設定の形式が不正です',
+    );
+    expect(() => normalizeCouponSettings({ mode: 'secret' })).toThrow(
+      'クーポンの投稿方式が不正です',
+    );
+  });
+});
+
+describe('特典の使用期間（normalizeRewardWindows / parseRewardWindowDate）', () => {
+  it('未指定は制限なし（null）', () => {
+    expect(normalizeRewardWindows(undefined, undefined)).toEqual({
+      useFrom: null,
+      useUntil: null,
+    });
+    expect(normalizeRewardWindows('', null)).toEqual({
+      useFrom: null,
+      useUntil: null,
+    });
+  });
+
+  it('開始日と終了日を受け付ける（同日も可）', () => {
+    expect(normalizeRewardWindows('2026-12-20', '2027-01-10')).toEqual({
+      useFrom: '2026-12-20',
+      useUntil: '2027-01-10',
+    });
+    expect(normalizeRewardWindows('2026-12-20', '2026-12-20')).toEqual({
+      useFrom: '2026-12-20',
+      useUntil: '2026-12-20',
+    });
+  });
+
+  it('開始日が終了日より後は弾く', () => {
+    expect(() => normalizeRewardWindows('2027-01-10', '2026-12-20')).toThrow(
+      '特典の使用期間の終了日は開始日以降を指定してください',
+    );
+  });
+
+  it('形式・実在しない日付を弾く', () => {
+    expect(() => normalizeRewardWindows('2026/12/20', null)).toThrow(
+      '特典の使用期間の開始日の形式が不正です',
+    );
+    expect(() => normalizeRewardWindows(null, '2026-02-30')).toThrow(
+      '特典の使用期間の終了日の日付が不正です',
+    );
+  });
+
+  it('parse は形式が合う日付だけ読み、それ以外は制限なしに倒す', () => {
+    expect(parseRewardWindowDate('2026-12-20')).toBe('2026-12-20');
+    expect(parseRewardWindowDate(undefined)).toBeNull();
+    expect(parseRewardWindowDate('2026/12/20')).toBeNull();
+    expect(parseRewardWindowDate(20261220)).toBeNull();
+  });
+
+  it('途中の特典（マイルストーン）の使用期間も読み書きできる', () => {
+    expect(
+      parseStampMilestones([
+        {
+          count: 3,
+          rewardType: 'benefit',
+          benefitText: '特典',
+          useFrom: '2026-12-20',
+          useUntil: '2027-01-10',
+        },
+        { count: 5, rewardType: 'free-dish', benefitText: '' },
+      ]),
+    ).toEqual([
+      {
+        count: 3,
+        rewardType: 'benefit',
+        benefitText: '特典',
+        useFrom: '2026-12-20',
+        useUntil: '2027-01-10',
+      },
+      {
+        count: 5,
+        rewardType: 'free-dish',
+        benefitText: '',
+        useFrom: null,
+        useUntil: null,
+      },
+    ]);
+    expect(
+      normalizeStampMilestones([
+        {
+          count: 3,
+          rewardType: 'free-dish',
+          benefitText: '',
+          useFrom: '2026-12-20',
+          useUntil: '',
+        },
+      ]),
+    ).toEqual([
+      {
+        count: 3,
+        rewardType: 'free-dish',
+        benefitText: '',
+        useFrom: '2026-12-20',
+        useUntil: null,
+      },
+    ]);
+    expect(() =>
+      normalizeStampMilestones([
+        {
+          count: 3,
+          rewardType: 'free-dish',
+          benefitText: '',
+          useFrom: '2027-01-10',
+          useUntil: '2026-12-20',
+        },
+      ]),
+    ).toThrow('特典の使用期間の終了日は開始日以降を指定してください');
   });
 });
 

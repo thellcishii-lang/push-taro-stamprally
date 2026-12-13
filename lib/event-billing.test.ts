@@ -20,6 +20,7 @@ import {
   parseBillingPaymentKind,
   parseBillingSettingsInput,
   parseMonthlyAmount,
+  resolveCouponPaidAfterStripeEffect,
   shopBillingTransitionForSubscriptionStatus,
   summarizePaymentsByMonth,
   type BillingPaymentRecord,
@@ -750,5 +751,28 @@ describe('buildBillingSummaryCsv', () => {
     expect(lines).toContain('2026-11,カレー堂,1,3000,0');
     expect(lines).toContain('【総合計】');
     expect(lines[lines.length - 1]).toBe('1,3000,0');
+  });
+});
+
+describe('resolveCouponPaidAfterStripeEffect（Stripe 反映→クーポン可）', () => {
+  it('方式「課金」で支払い完了ならクーポン可を立てる', () => {
+    expect(resolveCouponPaidAfterStripeEffect('paid', 'paid', false)).toBe(true);
+    expect(resolveCouponPaidAfterStripeEffect('paid', 'paid', null)).toBe(true);
+  });
+
+  it('方式「課金」で未払い確定（掲載停止）ならクーポン可を下ろす', () => {
+    expect(resolveCouponPaidAfterStripeEffect('paid', 'failed', true)).toBe(false);
+    expect(resolveCouponPaidAfterStripeEffect('paid', null, true)).toBe(false);
+  });
+
+  it('支払い失敗のリトライ中（停止なし）は触らない', () => {
+    expect(resolveCouponPaidAfterStripeEffect('paid', 'failed', null)).toBeNull();
+    expect(resolveCouponPaidAfterStripeEffect('paid', null, false)).toBeNull();
+    expect(resolveCouponPaidAfterStripeEffect('paid', null, null)).toBeNull();
+  });
+
+  it('方式が課金でなければ触らない', () => {
+    expect(resolveCouponPaidAfterStripeEffect('approval', 'paid', false)).toBeNull();
+    expect(resolveCouponPaidAfterStripeEffect('immediate', null, true)).toBeNull();
   });
 });

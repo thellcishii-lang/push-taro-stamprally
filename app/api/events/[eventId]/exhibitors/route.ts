@@ -145,6 +145,7 @@ export async function POST(
       stampMethods: kind === 'advertiser' ? [] : ['staff' as const],
       gpsCheck: false,
       velocityCheck: false,
+      couponPaid: false,
     };
     // コード自体はレスポンスに含めない（メールでのみ出店者に渡る）。
     // メール送信の成否は mailSent で返す（失敗しても登録は成立しているので、

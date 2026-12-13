@@ -362,12 +362,13 @@ export async function applyChargeEffect(
     await activatePaidCoupon(input.eventId, input.targetId);
     const coupon = await getCoupon(input.eventId, input.targetId);
     // 支払いの反映が済んだかは「支払い待ちでなくなった」ことで判定する。
-    // 公開（active）は管理人承認も済んだときだけなので、承認待ちの間は
-    // active でなくても支払い側は完了として扱う。
+    // 公開（active）は承認とクーポン可（方式「課金」）も済んだときだけ
+    // なので、承認待ち・未入金の間は active でなくても支払い側は完了と
+    // して扱う。却下済み（旧ドキュメント）は反映済みとして扱わない。
     const done =
       coupon !== null &&
       !coupon.paymentPending &&
-      (coupon.active || coupon.approvalStatus === 'pending');
+      coupon.approvalStatus !== 'rejected';
     return { applied: done, duplicate, ...(done ? {} : { reason: 'not-pending' }) };
   }
   const request = await markPushRequestPaid(db, input.eventId, input.targetId);

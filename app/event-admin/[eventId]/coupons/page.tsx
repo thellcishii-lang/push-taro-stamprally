@@ -59,6 +59,8 @@ interface Exhibitor {
   gpsCheck?: boolean;
   /** 移動速度チェック（追加チェック） */
   velocityCheck?: boolean;
+  /** クーポン可（入金確認済み）。旧データは未設定 */
+  couponPaid?: boolean;
 }
 
 interface Coupon {
@@ -71,7 +73,15 @@ interface Coupon {
   active: boolean;
   issuedBy?: 'admin' | 'shop';
   paymentPending?: boolean;
+  feeAmount?: number | null;
   approvalStatus?: 'approved' | 'pending' | 'rejected';
+}
+
+type CouponPostingMode = 'immediate' | 'approval' | 'paid';
+
+interface CouponSettingsState {
+  enabled: boolean;
+  mode: CouponPostingMode;
 }
 
 const VIOLET = '#8B5E34';
@@ -163,6 +173,15 @@ export default function EventCouponAdminPage() {
   const [exhibitors, setExhibitors] = useState<Exhibitor[]>([]);
   const [coupons, setCoupons] = useState<Coupon[]>([]);
   const [approvalBusyId, setApprovalBusyId] = useState<string | null>(null);
+  // クーポン投稿設定（全体オンオフ・投稿方式）と、その保存・手動入金確認の状態。
+  const [couponSettings, setCouponSettings] = useState<CouponSettingsState>({
+    enabled: true,
+    mode: 'approval',
+  });
+  const [settingsBusy, setSettingsBusy] = useState(false);
+  const [settingsMessage, setSettingsMessage] = useState('');
+  const [manualBusyId, setManualBusyId] = useState<string | null>(null);
+  const [queueMessage, setQueueMessage] = useState('');
   const [couponCap, setCouponCap] = useState(100);
   const [eventName, setEventName] = useState('');
   // ポータル（特設サイト本契約）が有効なら管理場所はポータル側。
@@ -253,6 +272,16 @@ export default function EventCouponAdminPage() {
       setCoupons(cpData.coupons ?? []);
       if (typeof evData.event?.couponCap === 'number') setCouponCap(evData.event.couponCap);
       if (typeof evData.event?.name === 'string') setEventName(evData.event.name);
+      const settings = evData.event?.couponSettings;
+      if (settings && typeof settings === 'object') {
+        setCouponSettings({
+          enabled: settings.enabled !== false,
+          mode:
+            settings.mode === 'immediate' || settings.mode === 'paid'
+              ? settings.mode
+              : 'approval',
+        });
+      }
       setPortalEnabled(evData.event?.portalEnabled === true);
       setLoadMessage('');
     } catch (e) {
@@ -652,13 +681,22 @@ export default function EventCouponAdminPage() {
     couponId: string,
     decision: 'approved' | 'rejected',
   ) => {
+    // 却下はクーポンの削除になるため、確認を挟む。
+    if (
+      decision === 'rejected' &&
+      !window.confirm(adminText(locale, 'couponRejectConfirm'))
+    )
+      return;
     setApprovalBusyId(couponId);
+    setQueueMessage('');
     try {
       const result = await callApi(
         `/api/events/${eventId}/coupons/${couponId}/approval`,
         { method: 'POST', body: JSON.stringify({ decision }) },
       );
-      if (result?.coupon) {
+      if (result?.deleted) {
+        setCoupons((current) => current.filter((c) => c.id !== couponId));
+      } else if (result?.coupon) {
         setCoupons((current) =>
           current.map((c) => (c.id === couponId ? (result.coupon as Coupon) : c)),
         );
@@ -666,11 +704,83 @@ export default function EventCouponAdminPage() {
         await loadAll();
       }
     } catch (e) {
-      setLoadMessage(
+      setQueueMessage(
         e instanceof Error ? e.message : adminText(locale, 'couponApprovalFailed'),
       );
     } finally {
       setApprovalBusyId(null);
+    }
+  };
+
+  const handleSaveCouponSettings = async () => {
+    setSettingsBusy(true);
+    setSettingsMessage('');
+    try {
+      const result = await callApi(`/api/events/${eventId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ couponSettings }),
+      });
+      const settings = result?.event?.couponSettings;
+      if (settings && typeof settings === 'object') {
+        setCouponSettings({
+          enabled: settings.enabled !== false,
+          mode:
+            settings.mode === 'immediate' || settings.mode === 'paid'
+              ? settings.mode
+              : 'approval',
+        });
+      }
+      setSettingsMessage(adminText(locale, 'couponSettingsSaved'));
+      // 方式の変更で公開状態が再計算されるため、一覧を読み直す。
+      await loadAll();
+    } catch (e) {
+      setSettingsMessage(
+        e instanceof Error ? e.message : adminText(locale, 'couponSettingsSaveFailed'),
+      );
+    } finally {
+      setSettingsBusy(false);
+    }
+  };
+
+  // 手動の入金確認: 発行手数料の支払い待ちがあれば手動入金として記録し、
+  // あわせてクーポン可（入金確認済み）を立てる。承認は別操作のまま。
+  const handleManualPay = async (coupon: Coupon) => {
+    if (!window.confirm(adminText(locale, 'couponManualPayConfirm'))) return;
+    setManualBusyId(coupon.id);
+    setQueueMessage('');
+    try {
+      if (coupon.paymentPending && coupon.feeAmount) {
+        const result = await callApi(
+          `/api/events/${eventId}/shop-billings/${coupon.exhibitorId}/manual-payments`,
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              kind: 'coupon-issue',
+              amount: coupon.feeAmount,
+              paidDate: new Date(Date.now() + 9 * 3600 * 1000)
+                .toISOString()
+                .slice(0, 10),
+              note: null,
+              targetId: coupon.id,
+            }),
+          },
+        );
+        if (result?.applied === false) {
+          throw new Error(adminText(locale, 'couponManualPayFailed'));
+        }
+      }
+      await callApi(
+        `/api/events/${eventId}/exhibitors/${coupon.exhibitorId}/coupon-paid`,
+        { method: 'POST', body: JSON.stringify({ paid: true }) },
+      );
+      setQueueMessage(adminText(locale, 'couponManualPayDone'));
+      await loadAll();
+    } catch (e) {
+      setQueueMessage(
+        e instanceof Error ? e.message : adminText(locale, 'couponManualPayFailed'),
+      );
+    } finally {
+      setManualBusyId(null);
     }
   };
 
@@ -753,6 +863,139 @@ export default function EventCouponAdminPage() {
   const visibleCoupons = filterExhibitor
     ? coupons.filter((coupon) => coupon.exhibitorId === filterExhibitor.id)
     : coupons;
+
+  // 承認キュー（参加店発行の承認待ち）と、未入金の判定。
+  // 未入金 = 方式「課金」でクーポン可でない参加店の発行クーポン。
+  const exhibitorById = new Map(exhibitors.map((e) => [e.id, e]));
+  const isUnpaidShopCoupon = (coupon: Coupon) =>
+    couponSettings.mode === 'paid' &&
+    coupon.issuedBy === 'shop' &&
+    exhibitorById.get(coupon.exhibitorId)?.couponPaid !== true;
+  const isApproveBlocked = (coupon: Coupon) =>
+    coupon.paymentPending === true || isUnpaidShopCoupon(coupon);
+  const pendingCoupons = coupons.filter(
+    (coupon) =>
+      coupon.issuedBy === 'shop' && coupon.approvalStatus === 'pending',
+  );
+
+  const couponBadge = (label: string, backgroundColor: string, color: string) => (
+    <span
+      style={{
+        display: 'inline-block',
+        padding: '3px 12px',
+        fontSize: 12,
+        fontWeight: 700,
+        borderRadius: 999,
+        backgroundColor,
+        color,
+        whiteSpace: 'nowrap',
+      }}
+    >
+      {label}
+    </span>
+  );
+
+  // 参加店発行クーポンのバッジと操作（承認・却下・手動入金確認）。
+  // 承認キューと一覧の両方で使う。
+  const renderShopCouponActions = (coupon: Coupon) => {
+    const unpaid = isUnpaidShopCoupon(coupon);
+    const approveBlocked = isApproveBlocked(coupon);
+    return (
+      <div
+        style={{
+          display: 'flex',
+          gap: 8,
+          marginTop: 10,
+          flexWrap: 'wrap',
+          alignItems: 'center',
+        }}
+      >
+        {coupon.approvalStatus === 'pending' &&
+          couponBadge(
+            adminText(locale, 'couponApprovalPendingBadge'),
+            '#FEF3C7',
+            '#92400E',
+          )}
+        {coupon.approvalStatus === 'rejected' &&
+          couponBadge(
+            adminText(locale, 'couponApprovalRejectedBadge'),
+            '#FEE2E2',
+            '#B91C1C',
+          )}
+        {coupon.paymentPending &&
+          couponBadge(
+            adminText(locale, 'couponApprovalPaymentBadge'),
+            '#E8EAF1',
+            '#5B6472',
+          )}
+        {unpaid &&
+          couponBadge(adminText(locale, 'couponUnpaidBadge'), '#FEE2E2', '#B91C1C')}
+        {(unpaid || coupon.paymentPending) && (
+          <button
+            type="button"
+            onClick={() => void handleManualPay(coupon)}
+            disabled={manualBusyId === coupon.id}
+            style={{
+              padding: '6px 16px',
+              fontSize: 12.5,
+              fontWeight: 700,
+              borderRadius: 999,
+              border: '1px solid #E8DCC4',
+              backgroundColor: '#ffffff',
+              color: VIOLET,
+              cursor: 'pointer',
+              whiteSpace: 'nowrap',
+              opacity: manualBusyId === coupon.id ? 0.6 : 1,
+            }}
+          >
+            {manualBusyId === coupon.id && <ButtonSpinner />}
+            {adminText(locale, 'couponManualPayButton')}
+          </button>
+        )}
+        {coupon.approvalStatus === 'pending' && (
+          <>
+            <button
+              type="button"
+              onClick={() => void handleCouponApproval(coupon.id, 'approved')}
+              disabled={approvalBusyId === coupon.id || approveBlocked}
+              style={{
+                padding: '6px 16px',
+                fontSize: 12.5,
+                fontWeight: 700,
+                borderRadius: 999,
+                border: 'none',
+                backgroundColor: '#16A34A',
+                color: '#ffffff',
+                cursor: approveBlocked ? 'not-allowed' : 'pointer',
+                whiteSpace: 'nowrap',
+                opacity: approveBlocked ? 0.45 : 1,
+              }}
+            >
+              {adminText(locale, 'couponApprovalApproveButton')}
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleCouponApproval(coupon.id, 'rejected')}
+              disabled={approvalBusyId === coupon.id}
+              style={{
+                padding: '6px 16px',
+                fontSize: 12.5,
+                fontWeight: 700,
+                borderRadius: 999,
+                border: '1px solid #FCA5A5',
+                backgroundColor: '#ffffff',
+                color: '#B91C1C',
+                cursor: 'pointer',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {adminText(locale, 'couponApprovalRejectButton')}
+            </button>
+          </>
+        )}
+      </div>
+    );
+  };
 
   if (!authReady) return <main style={containerStyle}>{uiText(locale, 'loading')}</main>;
 
@@ -1577,6 +1820,149 @@ export default function EventCouponAdminPage() {
         <p style={{ fontSize: 12.5, color: '#64748b', marginTop: 5 }}>
           {adminText(locale, 'capNote')}
         </p>
+        <div style={{ ...cardStyle, marginTop: 12, padding: 24 }}>
+          <div style={{ fontWeight: 800, fontSize: 15 }}>
+            {adminText(locale, 'couponSettingsTitle')}
+          </div>
+          <label
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+              fontSize: 14,
+              fontWeight: 600,
+              cursor: 'pointer',
+              marginTop: 14,
+            }}
+          >
+            <input
+              type="checkbox"
+              checked={couponSettings.enabled}
+              onChange={(e) =>
+                setCouponSettings((current) => ({
+                  ...current,
+                  enabled: e.target.checked,
+                }))
+              }
+              style={{ width: 17, height: 17 }}
+            />
+            {adminText(locale, 'couponSettingsEnabledLabel')}
+          </label>
+          <div style={{ marginTop: 14 }}>
+            <p style={{ fontSize: 13, fontWeight: 600, margin: '0 0 8px' }}>
+              {adminText(locale, 'couponSettingsModeLabel')}
+            </p>
+            {(
+              [
+                {
+                  mode: 'immediate' as CouponPostingMode,
+                  labelKey: 'couponSettingsModeImmediate' as const,
+                  noteKey: 'couponSettingsModeImmediateNote' as const,
+                },
+                {
+                  mode: 'approval' as CouponPostingMode,
+                  labelKey: 'couponSettingsModeApproval' as const,
+                  noteKey: 'couponSettingsModeApprovalNote' as const,
+                },
+                {
+                  mode: 'paid' as CouponPostingMode,
+                  labelKey: 'couponSettingsModePaid' as const,
+                  noteKey: 'couponSettingsModePaidNote' as const,
+                },
+              ]
+            ).map((option) => (
+              <label
+                key={option.mode}
+                style={{
+                  display: 'flex',
+                  alignItems: 'flex-start',
+                  gap: 8,
+                  fontSize: 14,
+                  cursor: couponSettings.enabled ? 'pointer' : 'not-allowed',
+                  marginBottom: 10,
+                  opacity: couponSettings.enabled ? 1 : 0.5,
+                }}
+              >
+                <input
+                  type="radio"
+                  name="coupon-posting-mode"
+                  checked={couponSettings.mode === option.mode}
+                  disabled={!couponSettings.enabled}
+                  onChange={() =>
+                    setCouponSettings((current) => ({
+                      ...current,
+                      mode: option.mode,
+                    }))
+                  }
+                  style={{ width: 17, height: 17, marginTop: 2 }}
+                />
+                <span>
+                  <span style={{ fontWeight: 600 }}>
+                    {adminText(locale, option.labelKey)}
+                  </span>
+                  <span
+                    style={{
+                      display: 'block',
+                      fontSize: 12.5,
+                      color: '#64748b',
+                      marginTop: 2,
+                    }}
+                  >
+                    {adminText(locale, option.noteKey)}
+                  </span>
+                </span>
+              </label>
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={() => void handleSaveCouponSettings()}
+            disabled={settingsBusy}
+            style={{ ...primaryButtonStyle, marginTop: 6 }}
+          >
+            <span style={adminButtonContentStyle}>
+              {settingsBusy && <ButtonSpinner />}
+              {adminText(locale, 'saveButton')}
+            </span>
+          </button>
+          {settingsMessage && <p style={adminFeedbackStyle}>{settingsMessage}</p>}
+        </div>
+        <div style={{ ...cardStyle, marginTop: 12, padding: 24 }}>
+          <div style={{ fontWeight: 800, fontSize: 15 }}>
+            {adminText(locale, 'couponQueueTitle', {
+              count: String(pendingCoupons.length),
+            })}
+          </div>
+          {queueMessage && <p style={adminFeedbackStyle}>{queueMessage}</p>}
+          {pendingCoupons.length === 0 ? (
+            <p style={{ fontSize: 13, color: '#64748b', marginTop: 10 }}>
+              {adminText(locale, 'couponQueueEmpty')}
+            </p>
+          ) : (
+            pendingCoupons.map((coupon) => (
+              <div
+                key={coupon.id}
+                style={{
+                  borderTop: '1px solid #EFE6D0',
+                  paddingTop: 12,
+                  marginTop: 12,
+                  ...(isUnpaidShopCoupon(coupon)
+                    ? { opacity: 0.55, filter: 'grayscale(0.6)' }
+                    : null),
+                }}
+              >
+                <div style={{ fontWeight: 700, fontSize: 14.5 }}>{coupon.title}</div>
+                <div style={{ fontSize: 12, color: '#475569', marginTop: 3 }}>
+                  {coupon.exhibitorName}
+                </div>
+                {coupon.description && (
+                  <p style={{ fontSize: 13, marginTop: 2 }}>{coupon.description}</p>
+                )}
+                {renderShopCouponActions(coupon)}
+              </div>
+            ))
+          )}
+        </div>
         <div
           style={{
             ...cardStyle,
@@ -1674,6 +2060,11 @@ export default function EventCouponAdminPage() {
               ...(highlight?.kind === 'coupon' && highlight.id === coupon.id
                 ? { backgroundColor: '#FBF6EA', borderColor: VIOLET }
                 : null),
+              // 未入金（方式「課金」でクーポン可でない参加店発行）は
+              // グレーアウトして、入金確認が要ることを見た目でも示す。
+              ...(isUnpaidShopCoupon(coupon)
+                ? { opacity: 0.55, filter: 'grayscale(0.6)' }
+                : null),
             }}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
@@ -1701,106 +2092,7 @@ export default function EventCouponAdminPage() {
                 adminText(locale, 'keywordsSuffix', { keywords: coupon.keywords.join('、') })}
             </div>
             {coupon.description && <p style={{ fontSize: 13, marginTop: 2 }}>{coupon.description}</p>}
-            {coupon.issuedBy === 'shop' && (
-              <div
-                style={{
-                  display: 'flex',
-                  gap: 8,
-                  marginTop: 10,
-                  flexWrap: 'wrap',
-                  alignItems: 'center',
-                }}
-              >
-                {coupon.approvalStatus === 'pending' && (
-                  <span
-                    style={{
-                      display: 'inline-block',
-                      padding: '3px 12px',
-                      fontSize: 12,
-                      fontWeight: 700,
-                      borderRadius: 999,
-                      backgroundColor: '#FEF3C7',
-                      color: '#92400E',
-                      whiteSpace: 'nowrap',
-                    }}
-                  >
-                    {adminText(locale, 'couponApprovalPendingBadge')}
-                  </span>
-                )}
-                {coupon.approvalStatus === 'rejected' && (
-                  <span
-                    style={{
-                      display: 'inline-block',
-                      padding: '3px 12px',
-                      fontSize: 12,
-                      fontWeight: 700,
-                      borderRadius: 999,
-                      backgroundColor: '#FEE2E2',
-                      color: '#B91C1C',
-                      whiteSpace: 'nowrap',
-                    }}
-                  >
-                    {adminText(locale, 'couponApprovalRejectedBadge')}
-                  </span>
-                )}
-                {coupon.paymentPending && (
-                  <span
-                    style={{
-                      display: 'inline-block',
-                      padding: '3px 12px',
-                      fontSize: 12,
-                      fontWeight: 700,
-                      borderRadius: 999,
-                      backgroundColor: '#E8EAF1',
-                      color: '#5B6472',
-                      whiteSpace: 'nowrap',
-                    }}
-                  >
-                    {adminText(locale, 'couponApprovalPaymentBadge')}
-                  </span>
-                )}
-                {coupon.approvalStatus === 'pending' && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => void handleCouponApproval(coupon.id, 'approved')}
-                      disabled={approvalBusyId === coupon.id}
-                      style={{
-                        padding: '6px 16px',
-                        fontSize: 12.5,
-                        fontWeight: 700,
-                        borderRadius: 999,
-                        border: 'none',
-                        backgroundColor: '#16A34A',
-                        color: '#ffffff',
-                        cursor: 'pointer',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      {adminText(locale, 'couponApprovalApproveButton')}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleCouponApproval(coupon.id, 'rejected')}
-                      disabled={approvalBusyId === coupon.id}
-                      style={{
-                        padding: '6px 16px',
-                        fontSize: 12.5,
-                        fontWeight: 700,
-                        borderRadius: 999,
-                        border: '1px solid #FCA5A5',
-                        backgroundColor: '#ffffff',
-                        color: '#B91C1C',
-                        cursor: 'pointer',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      {adminText(locale, 'couponApprovalRejectButton')}
-                    </button>
-                  </>
-                )}
-              </div>
-            )}
+            {coupon.issuedBy === 'shop' && renderShopCouponActions(coupon)}
           </article>
         ))}
         <div style={{ ...cardStyle, marginTop: 12, padding: 24 }}>
