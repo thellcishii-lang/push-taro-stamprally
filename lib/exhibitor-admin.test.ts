@@ -368,4 +368,35 @@ describe('deleteExhibitor', () => {
     const result = await deleteExhibitor(EVENT_ID, 'shop-1');
     expect(result.ok).toBe(true);
   });
+  it('広告の申請版・掲載版があれば 409（契約記録が無くても消えない）', async () => {
+    seedExhibitor('adv-1', {
+      ...SHOP,
+      kind: 'advertiser',
+      ad: {
+        live: null,
+        pending: { imageUrl: null, title: '広告', text: '本文', linkUrl: null },
+        pendingSubmittedAt: '2026-12-13T00:00:00.000Z',
+        approvedAt: null,
+        lastRejectedAt: null,
+      },
+    });
+    const result = await deleteExhibitor(EVENT_ID, 'adv-1');
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.status).toBe(409);
+    expect(result.blockers).toContain('広告の申請・掲載内容');
+    expect(result.error).toContain('広告主');
+    expect(storedExhibitor('adv-1')).toBeDefined();
+  });
+
+  it('広告の申込記録があれば 409', async () => {
+    seedExhibitor('adv-1', { ...SHOP, kind: 'advertiser' });
+    seedRecord('applications', 'app-1', { plannedExhibitorId: 'adv-1' });
+    const result = await deleteExhibitor(EVENT_ID, 'adv-1');
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.status).toBe(409);
+    expect(result.blockers).toContain('広告の申込記録');
+    expect(storedExhibitor('adv-1')).toBeDefined();
+  });
 });

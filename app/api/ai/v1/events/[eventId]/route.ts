@@ -41,11 +41,17 @@ export async function GET(
       // 作成はこの設定の影響を受けないが、参加店発行クーポンの状態
       // （承認待ち・未入金）を読み解くために出す。
       couponSettings: event.couponSettings,
+      // 広告の設定（広告主の管理に使う）。申込フォームの出し分けも出す。
+      adsEnabled: event.adsEnabled,
+      adsPrice: event.adsPrice,
+      adsSlots: event.adsSlots,
+      adsApplicationEnabled: event.adsApplicationEnabled,
       portalEnabled: event.portalEnabled,
     },
     siteSettings: pickAiSiteSettings(event),
     counts: {
       exhibitors: exhibitors.length,
+      advertisers: exhibitors.filter((e) => e.kind === 'advertiser').length,
       coupons: coupons.length,
       sitePages: pages.length,
       notices: event.siteNotes.length,

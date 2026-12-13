@@ -20,3 +20,21 @@ export function specialSiteUrl(eventId: string): string {
 export function specialSiteShopUrl(eventId: string, exhibitorId: string): string {
   return `${specialSiteUrl(eventId)}/shop/${encodeURIComponent(exhibitorId)}`;
 }
+
+/** 特設サイト内の広告一覧の URL。 */
+export function specialSiteAdsUrl(eventId: string): string {
+  return `${specialSiteUrl(eventId)}/ads`;
+}
+
+/** 特設サイト内の広告ページ（広告そのもの）の URL。 */
+export function specialSiteAdUrl(eventId: string, exhibitorId: string): string {
+  return `${specialSiteAdsUrl(eventId)}/${encodeURIComponent(exhibitorId)}`;
+}
+
+/** 特設サイト内の広告主ページ（協賛の紹介）の URL。 */
+export function specialSiteAdvertiserUrl(
+  eventId: string,
+  exhibitorId: string,
+): string {
+  return `${specialSiteUrl(eventId)}/advertiser/${encodeURIComponent(exhibitorId)}`;
+}

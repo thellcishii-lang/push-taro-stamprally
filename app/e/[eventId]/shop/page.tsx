@@ -25,7 +25,13 @@ import {
 } from '@/lib/i18n';
 import { redeemText, uiText } from '@/lib/ui-text';
 import { exhibitorSessionScope } from '@/lib/exhibitor-session-uid';
-import { specialSiteShopUrl, specialSiteUrl } from '@/lib/special-site';
+import {
+  specialSiteAdUrl,
+  specialSiteAdvertiserUrl,
+  specialSiteShopUrl,
+  specialSiteUrl,
+} from '@/lib/special-site';
+import { LpReveal } from '@/components/AdvertiserViews';
 import { themeCssVars } from '@/lib/theme-color';
 import PasswordInput from '@/components/PasswordInput';
 import PoweredByFooter from '@/components/PoweredByFooter';
@@ -110,7 +116,22 @@ interface ShopAdState {
     approvedAt: string | null;
     lastRejectedAt: string | null;
   };
+  /** 広告主ページ（協賛のみ編集可） */
+  advertiserPage: AdvertiserPageForm;
+  pageStyle: 'basic' | 'lp';
 }
+
+interface AdvertiserPageForm {
+  description: string;
+  imageUrl: string | null;
+  linkUrl: string | null;
+}
+
+const EMPTY_ADVERTISER_PAGE: AdvertiserPageForm = {
+  description: '',
+  imageUrl: null,
+  linkUrl: null,
+};
 
 const EMPTY_AD_CONTENT: ShopAdContent = {
   imageUrl: null,
@@ -274,6 +295,12 @@ export default function ExhibitorShopPage() {
   const [adBusy, setAdBusy] = useState(false);
   const [adMessage, setAdMessage] = useState('');
   const [adPhotoUploading, setAdPhotoUploading] = useState(false);
+  const [advertiserForm, setAdvertiserForm] =
+    useState<AdvertiserPageForm>(EMPTY_ADVERTISER_PAGE);
+  const [pageStyle, setPageStyle] = useState<'basic' | 'lp'>('basic');
+  const [advertiserBusy, setAdvertiserBusy] = useState(false);
+  const [advertiserMessage, setAdvertiserMessage] = useState('');
+  const [advertiserPhotoUploading, setAdvertiserPhotoUploading] = useState(false);
   const [shopCoupons, setShopCoupons] = useState<ShopCouponsState | null>(null);
   const [couponForm, setCouponForm] = useState({
     title: '',
@@ -436,6 +463,8 @@ export default function ExhibitorShopPage() {
             `/api/events/${eventId}/shop-ad`,
           )) as ShopAdState;
           setShopAd(adData);
+          if (adData.advertiserPage) setAdvertiserForm(adData.advertiserPage);
+          if (adData.pageStyle) setPageStyle(adData.pageStyle);
           setAdForm(
             adData.ad.pending ??
               adData.ad.live ?? { ...EMPTY_AD_CONTENT },
@@ -847,6 +876,54 @@ export default function ExhibitorShopPage() {
     }
   };
 
+  const handleAdvertiserPageSave = async () => {
+    setAdvertiserBusy(true);
+    setAdvertiserMessage('');
+    try {
+      await callApi(`/api/events/${eventId}/shop-ad/advertiser-page`, {
+        method: 'PUT',
+        body: JSON.stringify({ ...advertiserForm, pageStyle }),
+      });
+      setAdvertiserMessage(redeemText(locale, 'advertiserPageSaved'));
+    } catch (e) {
+      setAdvertiserMessage(
+        e instanceof Error
+          ? e.message
+          : redeemText(locale, 'advertiserPageSaveFailed'),
+      );
+    } finally {
+      setAdvertiserBusy(false);
+    }
+  };
+
+  const handleAdvertiserPhotoSelect = async (file: File | undefined) => {
+    if (!file || !user) return;
+    setAdvertiserPhotoUploading(true);
+    setAdvertiserMessage('');
+    try {
+      const idToken = await user.getIdToken();
+      const formData = new FormData();
+      formData.append('file', file);
+      formData.append('purpose', 'ad');
+      const res = await fetch(`/api/events/${eventId}/shop-profile/photo`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${idToken}` },
+        body: formData,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || typeof data.url !== 'string') {
+        throw new Error(data.error ?? redeemText(locale, 'profilePhotoFailed'));
+      }
+      setAdvertiserForm((current) => ({ ...current, imageUrl: data.url }));
+    } catch (e) {
+      setAdvertiserMessage(
+        e instanceof Error ? e.message : redeemText(locale, 'profilePhotoFailed'),
+      );
+    } finally {
+      setAdvertiserPhotoUploading(false);
+    }
+  };
+
   const handleAdPhotoSelect = async (file: File | undefined) => {
     if (!file || !user) return;
     setAdPhotoUploading(true);
@@ -1255,6 +1332,14 @@ export default function ExhibitorShopPage() {
               {loginError}
             </p>
           )}
+          <p style={{ marginTop: 18, fontSize: 13.5, textAlign: 'center' }}>
+            <a
+              href={`/e/${eventId}/advertiser-login`}
+              style={{ color: VIOLET, fontWeight: 700 }}
+            >
+              {redeemText(locale, 'advertiserLoginTitle')}
+            </a>
+          </p>
         </section>
         <PoweredByFooter />
       </main>
@@ -2006,6 +2091,292 @@ export default function ExhibitorShopPage() {
                   {placementMessage}
                 </p>
               )}
+            </section>
+          )}
+
+          {isAdvertiser && (
+            <section style={{ ...cardStyle, padding: 16, marginTop: 16 }}>
+              <h2 style={{ fontSize: 16.5, fontWeight: 800, margin: 0 }}>
+                {redeemText(locale, 'advertiserPageTitle')}
+              </h2>
+              <p style={{ fontSize: 13.5, color: '#334155', marginTop: 8, lineHeight: 1.7 }}>
+                {redeemText(locale, 'advertiserPageNote')}
+              </p>
+              <p style={{ marginTop: 8 }}>
+                <a
+                  href={`/e/${eventId}/advertiser/${exhibitor.id}`}
+                  style={{ fontSize: 13.5, fontWeight: 600, color: VIOLET }}
+                >
+                  {redeemText(locale, 'viewAdvertiserPage')}
+                </a>
+                {' / '}
+                <a
+                  href={`/e/${eventId}/ads/${exhibitor.id}`}
+                  style={{ fontSize: 13.5, fontWeight: 600, color: VIOLET }}
+                >
+                  {redeemText(locale, 'viewAdPage')}
+                </a>
+              </p>
+              <p style={{ marginTop: 4 }}>
+                <a
+                  href={specialSiteAdvertiserUrl(eventId, exhibitor.id)}
+                  target="_blank"
+                  rel="noreferrer"
+                  style={{ fontSize: 13.5, fontWeight: 600, color: VIOLET }}
+                >
+                  {redeemText(locale, 'viewAdvertiserPage')} ↗
+                </a>
+                {' / '}
+                <a
+                  href={specialSiteAdUrl(eventId, exhibitor.id)}
+                  target="_blank"
+                  rel="noreferrer"
+                  style={{ fontSize: 13.5, fontWeight: 600, color: VIOLET }}
+                >
+                  {redeemText(locale, 'viewAdPage')} ↗
+                </a>
+              </p>
+              <label style={labelStyle}>
+                {redeemText(locale, 'advertiserDescriptionLabel')}
+                <textarea
+                  style={{ ...inputStyle, minHeight: 96 }}
+                  maxLength={1000}
+                  value={advertiserForm.description}
+                  onChange={(e) =>
+                    setAdvertiserForm((current) => ({
+                      ...current,
+                      description: e.target.value,
+                    }))
+                  }
+                />
+              </label>
+              <label style={labelStyle}>
+                {redeemText(locale, 'advertiserLinkLabel')}
+                <input
+                  style={inputStyle}
+                  type="url"
+                  placeholder="https://"
+                  value={advertiserForm.linkUrl ?? ''}
+                  onChange={(e) =>
+                    setAdvertiserForm((current) => ({
+                      ...current,
+                      linkUrl: e.target.value ? e.target.value : null,
+                    }))
+                  }
+                />
+              </label>
+              <p style={{ fontSize: 13, fontWeight: 600, margin: '14px 0 0' }}>
+                {redeemText(locale, 'advertiserImageLabel')}
+              </p>
+              {advertiserForm.imageUrl ? (
+                <div style={{ width: 160, marginTop: 10 }}>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={advertiserForm.imageUrl}
+                    alt=""
+                    style={{
+                      width: 160,
+                      height: 100,
+                      objectFit: 'cover',
+                      borderRadius: 10,
+                      border: '1px solid #e2e8f0',
+                      display: 'block',
+                    }}
+                  />
+                  <button
+                    onClick={() =>
+                      setAdvertiserForm((current) => ({
+                        ...current,
+                        imageUrl: null,
+                      }))
+                    }
+                    style={{
+                      width: '100%',
+                      marginTop: 6,
+                      padding: '5px 0',
+                      fontSize: 12.5,
+                      fontWeight: 600,
+                      borderRadius: 8,
+                      border: '1px solid #fca5a5',
+                      backgroundColor: '#ffffff',
+                      color: '#b91c1c',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {redeemText(locale, 'profilePhotoRemove')}
+                  </button>
+                </div>
+              ) : (
+                <label
+                  style={{
+                    display: 'inline-block',
+                    marginTop: 10,
+                    padding: '10px 16px',
+                    fontSize: 14,
+                    fontWeight: 700,
+                    borderRadius: 10,
+                    border: `1px solid ${VIOLET}`,
+                    color: VIOLET,
+                    backgroundColor: '#ffffff',
+                    cursor: advertiserPhotoUploading ? 'wait' : 'pointer',
+                    opacity: advertiserPhotoUploading ? 0.6 : 1,
+                  }}
+                >
+                  {redeemText(locale, 'profilePhotoAdd')}
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    style={{ display: 'none' }}
+                    disabled={advertiserPhotoUploading}
+                    onChange={(e) => {
+                      void handleAdvertiserPhotoSelect(e.target.files?.[0]);
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
+              )}
+              <div style={{ marginTop: 16 }}>
+                <p style={{ fontSize: 13, fontWeight: 600, margin: '0 0 8px' }}>
+                  {redeemText(locale, 'pageStyleLabel')}
+                </p>
+                <label
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    fontSize: 14,
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    marginBottom: 8,
+                  }}
+                >
+                  <input
+                    type="radio"
+                    name="advertiser-page-style"
+                    checked={pageStyle === 'basic'}
+                    onChange={() => setPageStyle('basic')}
+                    style={{ width: 17, height: 17 }}
+                  />
+                  {redeemText(locale, 'pageStyleBasic')}
+                </label>
+                <label
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    fontSize: 14,
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                  }}
+                >
+                  <input
+                    type="radio"
+                    name="advertiser-page-style"
+                    checked={pageStyle === 'lp'}
+                    onChange={() => setPageStyle('lp')}
+                    style={{ width: 17, height: 17 }}
+                  />
+                  {redeemText(locale, 'pageStyleLp')}
+                </label>
+                <p style={{ fontSize: 12, color: '#64748b', margin: '8px 0 0' }}>
+                  {redeemText(locale, 'pageStyleNote')}
+                </p>
+              </div>
+              <button
+                onClick={() => void handleAdvertiserPageSave()}
+                disabled={advertiserBusy}
+                style={{ ...primaryButtonStyle, marginTop: 16, opacity: advertiserBusy ? 0.6 : 1 }}
+              >
+                {redeemText(locale, 'advertiserPageSaveButton')}
+              </button>
+              {advertiserMessage && (
+                <p style={{ fontSize: 13.5, fontWeight: 600, color: '#334155', marginTop: 12 }}>
+                  {advertiserMessage}
+                </p>
+              )}
+
+              <div
+                style={{
+                  border: '1px solid #e2e8f0',
+                  borderRadius: 12,
+                  padding: '12px 14px 14px',
+                  marginTop: 18,
+                }}
+              >
+                <p style={{ fontSize: 13, fontWeight: 700, margin: 0 }}>
+                  {redeemText(locale, 'adPreviewTitle')}
+                </p>
+                {adForm.imageUrl && (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={adForm.imageUrl}
+                    alt={adForm.title}
+                    style={{
+                      width: 240,
+                      maxWidth: '100%',
+                      height: 150,
+                      objectFit: 'cover',
+                      borderRadius: 10,
+                      border: '1px solid #e2e8f0',
+                      display: 'block',
+                      marginTop: 10,
+                    }}
+                  />
+                )}
+                <p style={{ fontSize: 15, fontWeight: 800, margin: '10px 0 0' }}>
+                  {adForm.title}
+                </p>
+                {adForm.text && (
+                  <p style={{ fontSize: 14, margin: '6px 0 0', whiteSpace: 'pre-wrap' }}>
+                    {adForm.text}
+                  </p>
+                )}
+              </div>
+
+              <div
+                style={{
+                  border: '1px solid #e2e8f0',
+                  borderRadius: 12,
+                  padding: '12px 14px 14px',
+                  marginTop: 14,
+                }}
+              >
+                <p style={{ fontSize: 13, fontWeight: 700, margin: 0 }}>
+                  {redeemText(locale, 'advertiserPreviewTitle')}
+                </p>
+                <LpReveal enabled={pageStyle === 'lp'}>
+                  {advertiserForm.imageUrl && (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={advertiserForm.imageUrl}
+                      alt={exhibitor.name}
+                      style={{
+                        width: 240,
+                        maxWidth: '100%',
+                        height: 150,
+                        objectFit: 'cover',
+                        borderRadius: 10,
+                        border: '1px solid #e2e8f0',
+                        display: 'block',
+                        marginTop: 10,
+                      }}
+                    />
+                  )}
+                  <p style={{ fontSize: 15, fontWeight: 800, margin: '10px 0 0' }}>
+                    {exhibitor.name}
+                  </p>
+                  {advertiserForm.description && (
+                    <p style={{ fontSize: 14, margin: '6px 0 0', whiteSpace: 'pre-wrap', lineHeight: 1.7 }}>
+                      {advertiserForm.description}
+                    </p>
+                  )}
+                  {advertiserForm.linkUrl && (
+                    <p style={{ fontSize: 13, margin: '6px 0 0', wordBreak: 'break-all' }}>
+                      {advertiserForm.linkUrl}
+                    </p>
+                  )}
+                </LpReveal>
+              </div>
             </section>
           )}
 

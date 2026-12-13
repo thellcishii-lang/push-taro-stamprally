@@ -193,7 +193,7 @@ export default function EventCouponAdminPage() {
   // 課金オプションが有効な契約では登録時に住所が必須になる
   // （GET /exhibitors の billingAddressRequired で出し分ける）。
   const [billingAddressRequired, setBillingAddressRequired] = useState(false);
-  const [exhibitorKind, setExhibitorKind] = useState<'shop' | 'advertiser' | 'spot'>('shop');
+  const [exhibitorKind, setExhibitorKind] = useState<'shop' | 'spot'>('shop');
   const [exhibitorDescription, setExhibitorDescription] = useState('');
   const [couponForm, setCouponForm] = useState({
     exhibitorId: '',
@@ -413,7 +413,7 @@ export default function EventCouponAdminPage() {
   const [editingExhibitor, setEditingExhibitor] = useState<Exhibitor | null>(null);
   const [editName, setEditName] = useState('');
   const [editEmail, setEditEmail] = useState('');
-  const [editKind, setEditKind] = useState<'shop' | 'advertiser'>('shop');
+  const [editKind, setEditKind] = useState<'shop' | 'spot'>('shop');
   const [editMessage, setEditMessage] = useState('');
   const [exhibitorListError, setExhibitorListError] = useState('');
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -422,7 +422,7 @@ export default function EventCouponAdminPage() {
     setEditingExhibitor(exhibitor);
     setEditName(exhibitor.name);
     setEditEmail(exhibitor.email ?? '');
-    setEditKind(exhibitor.kind === 'advertiser' ? 'advertiser' : 'shop');
+    setEditKind(exhibitor.kind === 'spot' ? 'spot' : 'shop');
     setEditMessage('');
     setExhibitorListError('');
   };
@@ -843,14 +843,18 @@ export default function EventCouponAdminPage() {
 
   // 出店者一覧の表示対象。検索中は一致したものをすべて出し、未検索時は
   // 先頭 EXHIBITOR_PREVIEW_COUNT 社だけを既定表示（残りはアコーディオン）。
+  // 広告主（協賛）は広告管理で扱うため、この一覧には参加店とスポットだけを並べる。
+  const listedExhibitors = exhibitors.filter(
+    (exhibitor) => exhibitor.kind !== 'advertiser',
+  );
   const exhibitorQuery = exhibitorSearch.trim().toLowerCase();
   const matchedExhibitors = exhibitorQuery
-    ? exhibitors.filter(
+    ? listedExhibitors.filter(
         (exhibitor) =>
           exhibitor.name.toLowerCase().includes(exhibitorQuery) ||
           (exhibitor.email ?? '').toLowerCase().includes(exhibitorQuery),
       )
-    : exhibitors;
+    : listedExhibitors;
   const visibleExhibitors =
     exhibitorQuery || exhibitorsExpanded
       ? matchedExhibitors
@@ -1059,9 +1063,12 @@ export default function EventCouponAdminPage() {
 
       <section style={{ marginTop: 22 }}>
         <h2 style={sectionTitleStyle}>
-          {adminText(locale, 'exhibitorsTitle', { count: String(exhibitors.length) })}
+          {adminText(locale, 'exhibitorsTitle', { count: String(listedExhibitors.length) })}
         </h2>
-        {exhibitors.length > 0 && (
+        <p style={{ fontSize: 12.5, color: '#64748b', marginTop: 5 }}>
+          {adminText(locale, 'exhibitorAdvertiserMovedNote')}
+        </p>
+        {listedExhibitors.length > 0 && (
           <>
             <p style={{ fontSize: 12.5, color: '#64748b', marginTop: 5 }}>
               {adminText(locale, 'exhibitorFilterHint')}
@@ -1361,11 +1368,11 @@ export default function EventCouponAdminPage() {
                 <input
                   type="radio"
                   name="exhibitor-edit-kind"
-                  checked={editKind === 'advertiser'}
-                  onChange={() => setEditKind('advertiser')}
+                  checked={editKind === 'spot'}
+                  onChange={() => setEditKind('spot')}
                   style={{ width: 17, height: 17 }}
                 />
-                {adminText(locale, 'exhibitorKindAdvertiser')}
+                {adminText(locale, 'exhibitorKindSpot')}
               </label>
             </div>
             <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
@@ -1456,26 +1463,6 @@ export default function EventCouponAdminPage() {
                 style={{ width: 17, height: 17 }}
               />
               {adminText(locale, 'exhibitorKindShop')}
-            </label>
-            <label
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 8,
-                fontSize: 14,
-                fontWeight: 600,
-                cursor: 'pointer',
-                marginBottom: 8,
-              }}
-            >
-              <input
-                type="radio"
-                name="exhibitor-kind"
-                checked={exhibitorKind === 'advertiser'}
-                onChange={() => setExhibitorKind('advertiser')}
-                style={{ width: 17, height: 17 }}
-              />
-              {adminText(locale, 'exhibitorKindAdvertiser')}
             </label>
             <label
               style={{

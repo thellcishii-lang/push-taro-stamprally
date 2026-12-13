@@ -358,6 +358,14 @@ export interface EventConfig {
    */
   adsPrice: number | null;
   /**
+   * 公開の広告申込フォーム（/e/{eventId}/ad-apply）を出すかどうか。
+   * 管理人が広告管理画面で設定する。既定は出す（導入前のプロジェクトは
+   * 広告が有効な間は申込を受け付けていたため、項目が無い間はオンに倒す）。
+   * オフの間は申込フォームと申込APIの両方が止まる（掲載中の広告と
+   * 管理人発行の広告主登録には影響しない）。
+   */
+  adsApplicationEnabled: boolean;
+  /**
    * 参加店が自店のクーポンを発行するときの手数料（1件あたり・円）。
    * 主催者が特設サイト編集画面で設定する。未設定（null）は 0 円
    * （無料）として扱う。設定する場合は COUPON_ISSUE_PRICE_MIN〜
@@ -498,6 +506,7 @@ export interface CreateEventInput {
   adsEnabled?: boolean;
   adsSlots?: number;
   adsPrice?: number | null;
+  adsApplicationEnabled?: boolean;
   couponIssuePrice?: number | null;
   couponSettings?: CouponSettings;
   pushPrice?: number | null;
@@ -1121,6 +1130,27 @@ export function normalizeAdsPrice(input: unknown): number | null {
     );
   }
   return input as number;
+}
+
+/**
+ * 公開の広告申込フォームを出すかどうかを防御的に読む（読み取り用）。
+ * 導入前のプロジェクトには項目が無く、広告が有効な間は申込を受け付けて
+ * いたため、明示的に false のときだけオフに倒す。
+ */
+export function parseAdsApplicationEnabled(value: unknown): boolean {
+  return value !== false;
+}
+
+/**
+ * 広告申込フォーム ON/OFF の入力を検証して正規化する（書き込み用）。
+ * 未指定はオン（既定）。それ以外の型は throw。
+ */
+export function normalizeAdsApplicationEnabled(input: unknown): boolean {
+  if (input === undefined || input === null) return true;
+  if (typeof input !== 'boolean') {
+    throw new Error('広告申込フォームの設定形式が不正です');
+  }
+  return input;
 }
 
 /** クーポン発行手数料（1件あたり）の下限・上限（円）。0 は無料。 */

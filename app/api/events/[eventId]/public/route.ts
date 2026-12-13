@@ -88,6 +88,10 @@ export async function GET(
       adsEnabled: event.adsEnabled,
       adsSlots: event.adsSlots,
       adsPrice: event.adsPrice,
+      // 公開の広告申込フォームを出すかどうか。特設サイト（本家）は
+      // これが true の間だけ「広告掲載について」ボタンを出す
+      // （申込先は /e/{eventId}/ad-apply）。
+      adsApplicationEnabled: event.adsApplicationEnabled,
       // 法務ページ（利用規約・プライバシーポリシー・FAQ・特商法表記）。
       // 主催者が保存した値だけを出し、未設定（null）の項目は本家が
       // デフォルトで表示する（null = 本家デフォルトを使う、が契約。
