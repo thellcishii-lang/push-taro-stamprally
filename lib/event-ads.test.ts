@@ -17,6 +17,7 @@ import {
   type PublicAdCandidate,
   type ShopAd,
   type ShopAdContent,
+  parseManualAdPaymentInput,
 } from './event-ads';
 
 const CONTENT_A: ShopAdContent = {
@@ -279,6 +280,7 @@ describe('selectPublicAds（公開一覧の選定）', () => {
       title: CONTENT_A.title,
       text: CONTENT_A.text,
       linkUrl: CONTENT_A.linkUrl,
+      pageStyle: 'basic',
     });
   });
 
@@ -333,6 +335,27 @@ describe('selectPublicAds（公開一覧の選定）', () => {
     expect(ads[1].isSponsor).toBe(false);
   });
 
+  it('協賛の pageStyle が公開広告に載り、参加店はベーシックに倒れる', () => {
+    const ads = selectPublicAds(
+      [
+        candidate({
+          exhibitorId: 'sponsor-lp',
+          isSponsor: true,
+          pageStyle: 'lp',
+          ad: { ...emptyShopAd(), live: CONTENT_B, approvedAt: T1 },
+        }),
+        candidate({
+          exhibitorId: 'shop-lp',
+          pageStyle: 'lp',
+          ad: { ...emptyShopAd(), live: CONTENT_A, approvedAt: T2 },
+        }),
+      ],
+      { adsEnabled: true, adsPrice: 0, adsSlots: 5 },
+    );
+    expect(ads[0].pageStyle).toBe('lp');
+    expect(ads[1].pageStyle).toBe('basic');
+  });
+
   it('協賛の広告ライフサイクルは参加店と同じ遷移で動く', () => {
     // 状態遷移はアカウント種別に依存しない（同じ関数を使う）
     const submitted = submitAdTransition(emptyShopAd(), CONTENT_A, T1);
@@ -342,5 +365,33 @@ describe('selectPublicAds（公開一覧の選定）', () => {
     const rejected = rejectAdTransition(resubmitted, T3);
     expect(rejected!.live).toEqual(CONTENT_A);
     expect(rejected!.pending).toBeNull();
+  });
+});
+
+describe('parseManualAdPaymentInput（広告の手動入金）', () => {
+  it('正常系: 金額・入金日・メモを受け付ける', () => {
+    expect(
+      parseManualAdPaymentInput({
+        amount: 5000,
+        paidDate: '2026-12-13',
+        note: ' 銀行振込 ',
+      }),
+    ).toEqual({
+      ok: true,
+      value: { amount: 5000, paidDate: '2026-12-13', note: '銀行振込' },
+    });
+  });
+
+  it('金額 0・小数・不正な日付はエラー', () => {
+    expect(
+      parseManualAdPaymentInput({ amount: 0, paidDate: '2026-12-13' }).ok,
+    ).toBe(false);
+    expect(
+      parseManualAdPaymentInput({ amount: 100.5, paidDate: '2026-12-13' }).ok,
+    ).toBe(false);
+    expect(
+      parseManualAdPaymentInput({ amount: 5000, paidDate: '2026/12/13' }).ok,
+    ).toBe(false);
+    expect(parseManualAdPaymentInput(null).ok).toBe(false);
   });
 });

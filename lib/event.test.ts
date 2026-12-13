@@ -31,6 +31,8 @@ import {
   normalizeStampBenefitText,
   normalizeStampMilestones,
   normalizeStampRewardType,
+  normalizeAdsApplicationEnabled,
+  parseAdsApplicationEnabled,
   parseAdsPrice,
   parseAdsSlots,
   parseCouponIssuePrice,
@@ -538,6 +540,14 @@ describe('広告設定（adsEnabled / adsSlots / adsPrice）', () => {
     expect(normalizeAdsPrice(0)).toBe(0);
     expect(normalizeAdsPrice(5000)).toBe(5000);
     expect(() => normalizeAdsPrice(-1)).toThrow();
+    // 広告申込フォーム: 明示的に false のときだけオフ（導入前はオン）
+    expect(parseAdsApplicationEnabled(undefined)).toBe(true);
+    expect(parseAdsApplicationEnabled(true)).toBe(true);
+    expect(parseAdsApplicationEnabled(false)).toBe(false);
+    expect(parseAdsApplicationEnabled('false')).toBe(true);
+    expect(normalizeAdsApplicationEnabled(undefined)).toBe(true);
+    expect(normalizeAdsApplicationEnabled(false)).toBe(false);
+    expect(() => normalizeAdsApplicationEnabled('on')).toThrow();
     expect(() => normalizeAdsPrice(100.5)).toThrow();
   });
 });

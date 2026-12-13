@@ -63,7 +63,13 @@ import {
   type RegisterExhibitorResult,
 } from './exhibitor-access';
 import { normalizeLocale, type Locale } from './i18n';
-import { parseAdsPrice, parseShopMonthlyPrice } from './event';
+import {
+  parseAdsApplicationEnabled,
+  parseAdsPrice,
+  parseShopMonthlyPrice,
+} from './event';
+import { sendEmail } from './mailer';
+import { findOrganizerByOwnerUid } from './organizers';
 
 export const APPLICATIONS_COLLECTION = 'applications';
 /** Checkout セッションの metadata.kind（参加店の自己登録）。 */
@@ -329,6 +335,14 @@ export interface ApplyDeps {
     exhibitorId?: string;
     address?: string;
   }) => Promise<RegisterExhibitorResult>;
+  /** 申込メール送信（主催者・申込者）。失敗しても申込は成立する */
+  sendMail: (args: {
+    to: string;
+    subject: string;
+    html: string;
+  }) => Promise<{ success: boolean; error?: string }>;
+  /** 主催者のメールアドレス（申込通知の宛先）。無ければ null */
+  resolveOrganizerEmail: (ownerUid: string) => Promise<string | null>;
 }
 
 const defaultDeps: ApplyDeps = {
@@ -337,6 +351,11 @@ const defaultDeps: ApplyDeps = {
   stripeFactory: (secretKey) =>
     createStripeClient(secretKey) as unknown as StripeCheckoutClient,
   register: (input) => registerExhibitor(input),
+  sendMail: (args) => sendEmail(args),
+  resolveOrganizerEmail: async (ownerUid) => {
+    const organizer = await findOrganizerByOwnerUid(ownerUid);
+    return organizer?.email ? organizer.email : null;
+  },
 };
 
 function withDeps(deps?: Partial<ApplyDeps>): ApplyDeps {
@@ -353,6 +372,7 @@ export interface ApplyEventInfo {
   shopMonthlyPrice: number | null;
   adsEnabled: boolean;
   adsPrice: number | null;
+  adsApplicationEnabled: boolean;
 }
 
 async function getApplyEventInfo(
@@ -370,6 +390,9 @@ async function getApplyEventInfo(
     shopMonthlyPrice: parseShopMonthlyPrice(data.shopMonthlyPrice),
     adsEnabled: data.adsEnabled === true,
     adsPrice: parseAdsPrice(data.adsPrice),
+    adsApplicationEnabled: parseAdsApplicationEnabled(
+      data.adsApplicationEnabled,
+    ),
   };
 }
 
@@ -1022,6 +1045,7 @@ export async function startAdApplication(
 
   const adsOptionEnabled = await deps.resolveAdsOption(event.ownerUid);
   if (
+    !event.adsApplicationEnabled ||
     !isAdsActionAllowed('checkout', {
       adsOptionEnabled,
       adsEnabled: event.adsEnabled,
@@ -1047,7 +1071,7 @@ export async function startAdApplication(
         ok: false,
         status: 409,
         error:
-          'そのメールアドレスは広告主として登録済みです。店舗ページからログインしてください',
+          'そのメールアドレスは広告主として登録済みです。広告主ログイン画面からログインしてください',
       };
     }
     return {
@@ -1103,6 +1127,8 @@ export async function startAdApplication(
   if (event.adsPrice === 0) {
     const result = await materializeApplication(db, eventId, app.id, undefined, deps);
     if (!result.ok) return result;
+    // 申込者へは実体化時のパスワードメールが届く。主催者へ申込完了を通知する。
+    await notifyAdApplication(event, app, null, deps);
     return {
       ok: true,
       status: 'completed',
@@ -1112,7 +1138,12 @@ export async function startAdApplication(
     };
   }
   // adsPrice > 0 のときは上で organizer を解決済み。
-  return issueAdCheckout(db, event, app, organizer!, deps);
+  const issued = await issueAdCheckout(db, event, app, organizer!, deps);
+  if (issued.ok) {
+    // 支払いリンク付きで主催者・申込者の両方へ申込受付を通知する。
+    await notifyAdApplication(event, app, issued.checkoutUrl, deps);
+  }
+  return issued;
 }
 
 /** 広告申込の Checkout を発行し、広告契約のレコードを予定 ID で作る。 */
@@ -1370,6 +1401,7 @@ export async function getApplyPageInfo(
   const shopAvailable =
     event.shopMonthlyPrice !== null && availability.available;
   const adAvailable =
+    event.adsApplicationEnabled &&
     isAdsActionAllowed('checkout', {
       adsOptionEnabled,
       adsEnabled: event.adsEnabled,
@@ -1387,4 +1419,159 @@ export async function getApplyPageInfo(
     },
     ad: { available: adAvailable, fee: event.adsPrice },
   };
+}
+
+// ─── 広告申込メール（主催者・申込者） ───
+
+function escapeHtmlForMail(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+/** 主催者宛: 広告申込の受付通知（有料の間は支払い待ちであることを伝える）。 */
+export function buildAdApplicationOrganizerEmail(input: {
+  eventName: string;
+  applicantName: string;
+  applicantEmail: string;
+  amount: number;
+}): { subject: string; html: string } {
+  const paid = input.amount > 0;
+  return {
+    subject: `広告掲載のお申し込みがありました（${input.eventName}）`,
+    html: `
+<p>プロジェクト「${escapeHtmlForMail(input.eventName)}」に、広告掲載のお申し込みがありました。</p>
+<p>広告主名: ${escapeHtmlForMail(input.applicantName)}<br />
+メールアドレス: ${escapeHtmlForMail(input.applicantEmail)}<br />
+広告料金: ${paid ? `月額 ${input.amount.toLocaleString('ja-JP')}円` : '無料'}</p>
+${
+  paid
+    ? '<p>申込者へ支払いページのリンクを送りました。お支払いが完了すると広告主アカウントが発行され、広告主ログイン用のパスワードが申込者へメールで届きます。</p>'
+    : '<p>無料のため、広告主アカウントを発行し、広告主ログイン用のパスワードを申込者へメールで送りました。</p>'
+}
+<p>申込の一覧と広告の承認は、管理画面の「広告管理」で確認できます。</p>
+`,
+  };
+}
+
+/** 申込者宛: 広告申込の受付通知（有料の間は支払いリンク付き）。 */
+export function buildAdApplicationApplicantEmail(input: {
+  eventName: string;
+  applicantName: string;
+  amount: number;
+  checkoutUrl: string | null;
+}): { subject: string; html: string } {
+  const paid = input.amount > 0 && input.checkoutUrl !== null;
+  return {
+    subject: `広告掲載のお申し込みを受け付けました（${input.eventName}）`,
+    html: `
+<p>${escapeHtmlForMail(input.applicantName)} 様</p>
+<p>プロジェクト「${escapeHtmlForMail(input.eventName)}」への広告掲載のお申し込みを受け付けました。</p>
+${
+  paid
+    ? `<p>広告料金は月額 ${input.amount.toLocaleString('ja-JP')}円です。下の支払いページからお支払いください。お支払いが完了すると、広告主ログイン用のパスワードをメールでお送りします。</p>
+<p>支払いページ: <a href="${escapeHtmlForMail(input.checkoutUrl!)}">${escapeHtmlForMail(input.checkoutUrl!)}</a></p>`
+    : '<p>広告主ログイン用のパスワードを別メールでお送りします。ログイン後、広告の内容を申請してください。掲載は主催者の承認後に始まります。</p>'
+}
+<p>※このメールに心当たりがない場合は、破棄していただいて構いません。</p>
+`,
+  };
+}
+
+/**
+ * 新規の広告申込を主催者・申込者へメールで通知する（ベストエフォート:
+ * 送信に失敗しても申込自体は成立させる）。有料の間は申込者宛に
+ * Stripe の支払いリンク（Checkout URL）を含める。
+ */
+async function notifyAdApplication(
+  event: ApplyEventInfo,
+  app: PendingApplication,
+  checkoutUrl: string | null,
+  deps: ApplyDeps,
+): Promise<void> {
+  try {
+    const organizerEmail = await deps.resolveOrganizerEmail(event.ownerUid);
+    if (organizerEmail) {
+      const mail = buildAdApplicationOrganizerEmail({
+        eventName: event.name,
+        applicantName: app.name,
+        applicantEmail: app.email,
+        amount: app.amount,
+      });
+      await deps.sendMail({ to: organizerEmail, ...mail });
+    }
+  } catch (error) {
+    console.error('[event-apply] organizer application email failed:', error);
+  }
+  if (checkoutUrl !== null) {
+    try {
+      const mail = buildAdApplicationApplicantEmail({
+        eventName: event.name,
+        applicantName: app.name,
+        amount: app.amount,
+        checkoutUrl,
+      });
+      await deps.sendMail({ to: app.email, ...mail });
+    } catch (error) {
+      console.error('[event-apply] applicant application email failed:', error);
+    }
+  }
+}
+
+// ─── 管理画面用: 広告申込の一覧 ───
+
+/** 管理画面用: 広告申込1件（広告管理の申込一覧の行）。 */
+export interface AdminAdApplicationEntry {
+  applicationId: string;
+  name: string;
+  email: string;
+  status: ApplicationStatus;
+  amount: number;
+  plannedExhibitorId: string;
+  exhibitorId: string | null;
+  /** 発行済みの支払いページURL（支払い待ちの間だけ意味を持つ） */
+  checkoutUrl: string | null;
+  createdAt: string;
+  completedAt: string | null;
+}
+
+/** 管理画面用: 広告申込（type: 'advertiser'）の一覧。新しい順。 */
+export async function listAdApplicationsForAdmin(
+  db: Firestore,
+  eventId: string,
+): Promise<AdminAdApplicationEntry[]> {
+  const [appsSnap, placementsSnap] = await Promise.all([
+    applicationsRef(db, eventId).get(),
+    db
+      .collection('events')
+      .doc(eventId)
+      .collection(AD_PLACEMENTS_COLLECTION)
+      .get(),
+  ]);
+  const checkoutUrls = new Map<string, string | null>();
+  for (const doc of placementsSnap.docs) {
+    const url = doc.data().checkoutUrl;
+    checkoutUrls.set(doc.id, typeof url === 'string' && url ? url : null);
+  }
+  return appsSnap.docs
+    .map((doc) => toApplication(doc.id, doc.data()))
+    .filter((app) => app.type === 'advertiser')
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .map((app) => ({
+      applicationId: app.id,
+      name: app.name,
+      email: app.email,
+      status: app.status,
+      amount: app.amount,
+      plannedExhibitorId: app.plannedExhibitorId,
+      exhibitorId: app.exhibitorId,
+      checkoutUrl:
+        app.status === 'pending'
+          ? (checkoutUrls.get(app.plannedExhibitorId) ?? null)
+          : null,
+      createdAt: app.createdAt,
+      completedAt: app.completedAt,
+    }));
 }

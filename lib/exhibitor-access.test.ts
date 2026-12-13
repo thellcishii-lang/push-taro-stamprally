@@ -199,7 +199,7 @@ describe('registerExhibitor', () => {
     expect(records.get(result.exhibitorId)?.kind).toBe('shop');
   });
 
-  it('協賛（advertiser）として作成でき、招待メールのログインURLが店舗ページになる', async () => {
+  it('協賛（advertiser）として作成でき、招待メールは広告主ログイン画面へ案内する', async () => {
     const { deps, records, sent } = fakeDeps();
     const result = await registerExhibitor(
       {
@@ -212,7 +212,10 @@ describe('registerExhibitor', () => {
     );
     expect(records.get(result.exhibitorId)?.kind).toBe('advertiser');
     expect(sent).toHaveLength(1);
-    expect(sent[0].html).toContain(`/e/${EVENT_ID}/shop`);
+    expect(sent[0].subject).toContain('広告主ログイン');
+    expect(sent[0].html).toContain(`/e/${EVENT_ID}/advertiser-login`);
+    expect(sent[0].html).toContain('広告主として登録');
+    expect(sent[0].html).not.toContain('参加店ログイン');
     expect(sent[0].html).not.toContain(`/e/${EVENT_ID}/redeem`);
   });
 
@@ -331,6 +334,32 @@ describe('消込ページ URL', () => {
     });
     expect(reissued.html).toContain(`${APP_ORIGIN}/e/${EVENT_ID}/redeem`);
     expect(reissued.html).toContain('ログインIDは ご登録のメールアドレスです');
+  });
+
+  it('協賛（広告主）宛は広告主の文面と専用ログインURLになる', () => {
+    const registered = buildExhibitorPasswordEmail({
+      exhibitorName: '協賛企業',
+      eventId: EVENT_ID,
+      code: 'ABCDEFGHJK',
+      kind: 'advertiser',
+    });
+    expect(registered.subject).toBe('広告主ログイン用パスワードのお知らせ');
+    expect(registered.html).toContain(
+      `${APP_ORIGIN}/e/${EVENT_ID}/advertiser-login`,
+    );
+    expect(registered.html).toContain('広告主として登録されました');
+    expect(registered.html).not.toContain('消込ページ');
+    const reissued = buildExhibitorPasswordReissueEmail({
+      exhibitorName: '協賛企業',
+      eventId: EVENT_ID,
+      code: 'ABCDEFGHJK',
+      kind: 'advertiser',
+    });
+    expect(reissued.subject).toBe('広告主ログイン用パスワード再発行のお知らせ');
+    expect(reissued.html).toContain(
+      `${APP_ORIGIN}/e/${EVENT_ID}/advertiser-login`,
+    );
+    expect(reissued.html).toContain('広告主ログイン用パスワードを再発行しました');
   });
 });
 

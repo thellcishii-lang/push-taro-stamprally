@@ -64,17 +64,24 @@ export interface ShopBilling {
 }
 
 /** 支払い記録の種別。月額サブスクリプションの請求が基本。 */
-export type BillingPaymentKind = 'subscription' | 'coupon-issue' | 'push-send';
+export type BillingPaymentKind =
+  | 'subscription'
+  | 'coupon-issue'
+  | 'push-send'
+  | 'ad-placement';
 
 /** 種別の表示ラベル（CSV・管理画面で共通に使う）。 */
 export const BILLING_PAYMENT_KIND_LABELS: Record<BillingPaymentKind, string> = {
   subscription: '月額',
   'coupon-issue': 'クーポン発行',
   'push-send': 'プッシュ送信',
+  'ad-placement': '広告掲載',
 };
 
 export function parseBillingPaymentKind(value: unknown): BillingPaymentKind {
-  return value === 'coupon-issue' || value === 'push-send'
+  return value === 'coupon-issue' ||
+    value === 'push-send' ||
+    value === 'ad-placement'
     ? value
     : 'subscription';
 }

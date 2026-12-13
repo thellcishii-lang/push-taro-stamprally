@@ -326,7 +326,7 @@ export default function ApplicationForm({
             {flow === 'ad' && (
               <p style={{ marginTop: 16, fontSize: 13.5 }}>
                 <a
-                  href={`/e/${eventId}/shop`}
+                  href={`/e/${eventId}/advertiser-login`}
                   style={{ color: ACCENT, fontWeight: 700 }}
                 >
                   {uiText(locale, 'applyAdLoginLink')}

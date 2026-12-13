@@ -264,6 +264,7 @@ export async function deleteExhibitor(
     adPlacementSnap,
     topPlacementSnap,
     billingSnap,
+    applicationsSnap,
   ] = await Promise.all([
     hasAnyRecord(eventId, EVENT_COUPONS_COLLECTION, exhibitorId),
     hasAnyRecord(eventId, EVENT_STAMPS_COLLECTION, exhibitorId),
@@ -279,6 +280,10 @@ export async function deleteExhibitor(
     eventCollection(eventId, SHOP_BILLINGS_COLLECTION)
       .doc(exhibitorId)
       .get(),
+    eventCollection(eventId, 'applications')
+      .where('plannedExhibitorId', '==', exhibitorId)
+      .limit(1)
+      .get(),
   ]);
 
   const blockers: string[] = [];
@@ -288,6 +293,16 @@ export async function deleteExhibitor(
   if (hasPayments) blockers.push('支払い記録');
   if (hasPushRequests) blockers.push('プッシュ送信の申請');
   if (adPlacementSnap.exists) blockers.push('広告の契約記録');
+  // 広告の申請版・掲載版そのものも履歴として守る（無料運用で契約記録が
+  // 無い協賛・参加店でも、広告内容ごと消えないようにする）。
+  const exhibitorDoc = await exhibitorRef(eventId, exhibitorId).get();
+  const adData = exhibitorDoc.data()?.ad as
+    | { live?: unknown; pending?: unknown }
+    | undefined;
+  if (adData && (adData.live || adData.pending)) {
+    blockers.push('広告の申請・掲載内容');
+  }
+  if (!applicationsSnap.empty) blockers.push('広告の申込記録');
   if (topPlacementSnap.exists) blockers.push('トップ掲載の契約記録');
   const billingIsLeftover =
     billingSnap.exists && !shopBillingHasSubstance(billingSnap.data() ?? {});
@@ -299,7 +314,7 @@ export async function deleteExhibitor(
     return {
       ok: false,
       status: 409,
-      error: `この参加店には履歴があるため削除できません（${blockers.join('、')}）`,
+      error: `この${exhibitor.kind === 'advertiser' ? '広告主' : '参加店'}には履歴があるため削除できません（${blockers.join('、')}）`,
       blockers,
     };
   }

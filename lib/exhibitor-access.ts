@@ -393,35 +393,44 @@ loginUrl: string;
 reissued: boolean;
 /** 自己申込（申込ページから自分で登録）かどうか。未指定は主催者発行 */
 selfServed?: boolean;
+/** 協賛（広告主）かどうか。文面の呼び名とログイン先の案内を切り替える */
+advertiser?: boolean;
 }): string {
 const eventPart = input.eventName
 ? `プロジェクト「${escapeHtml(input.eventName)}」`
 : 'Push-taro.スタンプラリー のプロジェクト';
+const roleLabel = input.advertiser ? '広告主' : '参加店';
 const lead = input.reissued
-? `<p>${eventPart}の消込ログイン用パスワードを再発行しました。今までのパスワードは使えなくなります。</p>`
+? `<p>${eventPart}の${roleLabel}ログイン用パスワードを再発行しました。今までのパスワードは使えなくなります。</p>`
 : input.selfServed
 ? `<p>${eventPart}へのお申し込み（ご登録）が完了しました。</p>`
-: `<p>Push-taro.スタンプラリー の主催者により、${eventPart}の参加店として登録されました。</p>`;
+: `<p>Push-taro.スタンプラリー の主催者により、${eventPart}の${roleLabel}として登録されました。</p>`;
+const usage = input.advertiser
+? `<p>広告の編集に使う、広告主ログインのパスワード（このプロジェクト専用）をお知らせします。</p>`
+: `<p>クーポンの消し込みに使う、参加店ログインのパスワード（このプロジェクト専用）をお知らせします。</p>`;
+const loginGuide = input.advertiser
+? `<p>広告主ログイン画面で、このメールアドレスと上記のパスワードを入力してログインしてください。パスワードはプロジェクトごとに異なります。</p>`
+: `<p>消込ページで、このメールアドレスと上記のパスワードを入力してログインしてください。パスワードはプロジェクトごとに異なります。</p>`;
 return `
 <p>${escapeHtml(input.exhibitorName)} 様</p>
 ${lead}
-<p>クーポンの消し込みに使う、参加店ログインのパスワード（このプロジェクト専用）をお知らせします。</p>
+${usage}
 <p>ログインIDは ご登録のメールアドレスです</p>
 <p>パスワード: <strong>${escapeHtml(input.code)}</strong></p>
 <p>ログインURL: ${escapeHtml(input.loginUrl)}</p>
-<p>消込ページで、このメールアドレスと上記のパスワードを入力してログインしてください。パスワードはプロジェクトごとに異なります。</p>
+${loginGuide}
 <p>※パスワードは他の人に教えないでください。</p>
 <p>※このメールに心当たりがない場合は、破棄していただいて構いません。</p>
 `;
 }
 
-/** ログイン先 URL。協賛（広告専用）は広告コンソール（店舗ページ）に着地させる。 */
+/** ログイン先 URL。協賛（広告専用）は広告主専用のログイン画面に着地させる。 */
 export function exhibitorLoginUrl(
 eventId: string,
 kind: ExhibitorKind = 'shop',
 ): string {
 return kind === 'advertiser'
-? `${resolveAppOrigin()}/e/${encodeURIComponent(eventId)}/shop`
+? `${resolveAppOrigin()}/e/${encodeURIComponent(eventId)}/advertiser-login`
 : exhibitorRedeemUrl(eventId);
 }
 
@@ -435,8 +444,11 @@ kind?: ExhibitorKind;
 /** 登録の入口。自己申込（'self'）では冒頭の文面が申込完了の案内になる */
 source?: 'admin' | 'self';
 }): { subject: string; html: string} {
+const advertiser = input.kind === 'advertiser';
 return {
-subject: '参加店ログイン用パスワードのお知らせ',
+subject: advertiser
+? '広告主ログイン用パスワードのお知らせ'
+: '参加店ログイン用パスワードのお知らせ',
 html: buildPasswordEmailHtml({
 exhibitorName: input.exhibitorName,
 eventName: input.eventName,
@@ -444,6 +456,7 @@ code: input.code,
 loginUrl: exhibitorLoginUrl(input.eventId, input.kind ?? 'shop'),
 reissued: false,
 selfServed: input.source === 'self',
+advertiser,
 }),
 };
 }
@@ -456,14 +469,18 @@ eventId: string;
 code: string;
 kind?: ExhibitorKind;
 }): { subject: string; html: string} {
+const advertiser = input.kind === 'advertiser';
 return {
-subject: '参加店ログイン用パスワード再発行のお知らせ',
+subject: advertiser
+? '広告主ログイン用パスワード再発行のお知らせ'
+: '参加店ログイン用パスワード再発行のお知らせ',
 html: buildPasswordEmailHtml({
 exhibitorName: input.exhibitorName,
 eventName: input.eventName,
 code: input.code,
 loginUrl: exhibitorLoginUrl(input.eventId, input.kind ?? 'shop'),
 reissued: true,
+advertiser,
 }),
 };
 }

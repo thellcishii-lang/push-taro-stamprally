@@ -19,6 +19,11 @@ export function aiEditEndpoints(origin: string, eventId: string) {
     coupons: `${base}/coupons`,
     coupon: `${base}/coupons/{couponId}`,
     push: `${base}/push`,
+    advertisers: `${base}/advertisers`,
+    advertiser: `${base}/advertisers/{exhibitorId}`,
+    advertiserApprove: `${base}/advertisers/{exhibitorId}/approve`,
+    advertiserReject: `${base}/advertisers/{exhibitorId}/reject`,
+    advertiserManualPayment: `${base}/advertisers/{exhibitorId}/manual-payment`,
   };
 }
 
@@ -34,7 +39,7 @@ export function buildAiEditGuide(origin: string): string {
 
 このガイドは、Push-taro スタンプラリーの主催者から編集を頼まれた AI のためのものです。
 主催者の代わりに、管理画面で行う編集（特設サイトの設定・お知らせ・説明ページ・
-クーポン・プッシュの下書きと予約）を API で行えます。
+クーポン・プッシュの下書きと予約・広告主の管理）を API で行えます。
 
 ## 接続方法
 
@@ -56,6 +61,11 @@ export function buildAiEditGuide(origin: string): string {
 | クーポンの取得・作成 | GET / POST ${ep.coupons} |
 | クーポンの変更・公開/非公開・削除 | PUT / DELETE ${ep.coupon} |
 | プッシュの下書き・予約の取得・作成 | GET / POST ${ep.push} |
+| 広告主（協賛）の取得・作成 | GET / POST ${ep.advertisers} |
+| 広告主の変更（情報・広告主ページ・広告の申請） | PUT ${ep.advertiser} |
+| 広告の承認（確認必須） | POST ${ep.advertiserApprove} |
+| 広告の却下（確認必須） | POST ${ep.advertiserReject} |
+| 広告の手動入金確認（確認必須） | POST ${ep.advertiserManualPayment} |
 
 ## 編集のしかた（対象ごとの注意）
 
@@ -63,6 +73,7 @@ export function buildAiEditGuide(origin: string): string {
 - **お知らせ（notices）**: 特設サイトに表示する追加事項です。1件は \`{ "title": "見出し", "body": "本文" }\` の形（タイトル50字・本文500字まで、最大5件）。id は並び順の番号（0始まり）で、PUT の変更に使います。
 - **説明ページ（site-pages）**: \`{ "title", "topImageUrl", "blocks", "published", "showTag", "sortOrder" }\`。blocks は管理画面と同じ形式（text / heading-text / image / text-image / images-row / link）です。迷ったら先に GET で既存ページの形を確認してください。\`topBlocks\`（サイト設定）も同じブロック形式です。
 - **クーポン（coupons）**: 作成には \`exhibitorId\` が必要です。現状まとめの \`exhibitors\` から、種類（kind）が \`shop\` の参加店を選んでください（スポット・協賛には作れません）。**AI編集で作成したクーポンは、主催者発行としてその場で公開（active）になります**（下の確認ルールを守ってください）。プロジェクトのクーポン投稿設定（現状まとめの \`couponSettings\`: 参加店からの投稿のオンオフと方式 \`immediate\` そのまま公開／\`approval\` 承認制／\`paid\` 課金）は参加店自身の投稿だけに効き、AI編集の作成には影響しません。参加店が発行したクーポン（\`issuedBy: "shop"\`）は、方式により承認待ち（\`approvalStatus: "pending"\`）・発行手数料の支払い待ち（\`paymentPending: true\`）・未入金（方式 \`paid\` で参加店の \`couponPaid: false\`）の状態がありえます。承認と入金確認は主催者が管理画面で行う操作で、AI編集ではできません。PUT で \`active: true\` にしても、承認待ち・支払い待ち・未入金のクーポンは公開されません（\`active: false\` の非公開化はできます）。DELETE でクーポンを削除できますが、お客さんが取得済みのクーポンは削除できません（409 が返ります。その場合は非公開化で対応してください）。取得・使用の期間も指定できます（\`claimFrom\` / \`claimUntil\` = 取得できる期間、\`useFrom\` / \`useUntil\` = 使える期間。いずれも \`YYYY-MM-DD\`、null は制限なし）。
+- **広告主（advertisers）**: 協賛（広告専用アカウント）の管理です。GET で広告主の一覧（広告の状態・支払い状態・広告主ページ・pageStyle）と広告申込の一覧、プロジェクトの広告設定が取れます。POST は \`{ "name", "email", "address"? }\` で広告主を作成し、広告主ログイン用のパスワードがメールで送られます（課金オプションが有効な契約では address が必須です）。PUT は \`name\` / \`email\`（広告主情報）、\`advertiserPage: { "description", "imageUrl", "linkUrl" }\` と \`pageStyle\`（\`basic\` ベーシック / \`lp\` LP風）、\`ad: { "title", "text", "imageUrl", "linkUrl" }\`（広告の申請）を受け付けます。広告は申請中（pending）になり、承認されるまで掲載されません。広告主ページと広告ページは別物です（広告主ページ＝協賛の紹介、広告ページ＝広告そのもの）。**承認・却下・入金確認はお金と公開に触れる操作のため、主催者の確認が必須です**: まず内容を主催者に提示して確認を取り、ボディに \`confirmed: true\` を付けて送ってください。確認が無い場合は 409 と対象内容が返ります（その内容を主催者に提示してください）。手動入金は \`{ "amount", "paidDate"（YYYY-MM-DD）, "note"?, "confirmed": true }\` です。Stripe で支払い中の広告主には記録できません（二重計上防止）。支払いリンクの発行と Stripe の設定、広告料金・申込フォームの変更は管理画面の広告管理で行います（AI編集ではできません）。広告主の削除も管理画面だけです（広告・支払いの履歴がある広告主は削除できません）。
 - **プッシュ（push）**: POST に \`scheduledAt\`（JST の \`YYYY-MM-DDTHH:MM\`、分単位で指定可・未来の時刻）を付けると予約配信になり、時刻になると自動で送信されます。付けない場合は「下書き」として保存され、送信されません。\`couponId\` を付けるとクーポンを添付できます（クーポン一覧で id を確認してください）。**即時送信はできません。**
 
 ## 必ず守る確認ルール
@@ -70,7 +81,7 @@ export function buildAiEditGuide(origin: string): string {
 1. **クーポンを作成・公開する前に、内容（参加店・タイトル・説明）を主催者に提示して、確認を取ってください。** 作成したクーポンはそのまま参加者に公開されます。
 2. **プッシュの予約をセットする前に、文面と配信時刻を主催者に提示して、確認を取ってください。** 予約は時刻になると自動で送信され、取り消しは管理画面でしかできません。
 3. クーポンの削除は、対象（参加店・タイトル）を主催者に提示して確認を取ってから行ってください。お知らせ・説明ページの削除はできません（主催者が管理画面で行います）。削除を頼まれたら、その旨を主催者に伝えてください。
-4. 課金・オプション・契約まわり、広告の承認、参加店のアカウントまわり、チェックポイント・スタンプ・特典（スタンプ達成特典やログインボーナス）・レビュー・ランキング・SNS投稿キューの設定は扱えません。頼まれたら管理画面を案内してください。
+4. 課金・オプション・契約まわり、参加店のアカウントまわり、チェックポイント・スタンプ・特典（スタンプ達成特典やログインボーナス）・レビュー・ランキング・SNS投稿キューの設定は扱えません。広告主（協賛）の作成・変更と広告の申請はできますが、広告の承認・却下と入金確認は、内容を主催者に提示して確認を取り、\`confirmed: true\` を付けてから行ってください。支払いリンクの発行、広告料金・枠数・申込フォームの設定、広告主の削除は管理画面の広告管理で行います。頼まれたら管理画面を案内してください。
 
 ## レスポンスとエラー
 

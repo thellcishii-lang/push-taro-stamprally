@@ -46,6 +46,7 @@ import {
   isValidLoginBonusDays,
   isValidPushPrice,
   isValidShopMonthlyPrice,
+  normalizeAdsApplicationEnabled,
   normalizeAdsEnabled,
   normalizeAdsPrice,
   normalizeAdsSlots,
@@ -55,6 +56,7 @@ import {
   normalizeRewardWindows,
   normalizePushPrice,
   normalizeShopMonthlyPrice,
+  parseAdsApplicationEnabled,
   parseAdsEnabled,
   parseAdsPrice,
   parseAdsSlots,
@@ -161,6 +163,9 @@ function toEventConfig(id: string, data: FirebaseFirestore.DocumentData): EventC
     adsEnabled: parseAdsEnabled(data.adsEnabled),
     adsSlots: parseAdsSlots(data.adsSlots),
     adsPrice: parseAdsPrice(data.adsPrice),
+    adsApplicationEnabled: parseAdsApplicationEnabled(
+      data.adsApplicationEnabled,
+    ),
     // 店舗のクーポン発行・プッシュ申請の手数料も同様に未設定（無料）に倒す
     couponIssuePrice: parseCouponIssuePrice(data.couponIssuePrice),
     // クーポン設定も同様に既定（有効・承認制）に倒す
@@ -301,6 +306,7 @@ export async function createEvent(input: CreateEventInput): Promise<EventConfig>
     adsEnabled: false,
     adsSlots: DEFAULT_AD_SLOTS,
     adsPrice: null,
+    adsApplicationEnabled: true,
     // 店舗のクーポン発行・プッシュ申請の手数料は未設定（無料）で始める
     couponIssuePrice: input.couponIssuePrice ?? null,
     // クーポン設定は既定（有効・承認制）で始める
@@ -546,6 +552,7 @@ export type UpdateEventInput = Partial<
     | 'adsEnabled'
     | 'adsSlots'
     | 'adsPrice'
+    | 'adsApplicationEnabled'
     | 'couponIssuePrice'
     | 'couponSettings'
     | 'pushPrice'
@@ -762,6 +769,10 @@ export async function updateEvent(
       : undefined;
   const adsPrice =
     patch.adsPrice !== undefined ? normalizeAdsPrice(patch.adsPrice) : undefined;
+  const adsApplicationEnabled =
+    patch.adsApplicationEnabled !== undefined
+      ? normalizeAdsApplicationEnabled(patch.adsApplicationEnabled)
+      : undefined;
   // 店舗のクーポン発行・プッシュ申請の手数料も検証・正規化してから保存する
   const couponIssuePrice =
     patch.couponIssuePrice !== undefined
@@ -822,6 +833,9 @@ export async function updateEvent(
       ...(adsEnabled !== undefined ? { adsEnabled } : {}),
       ...(adsSlots !== undefined ? { adsSlots } : {}),
       ...(adsPrice !== undefined ? { adsPrice } : {}),
+      ...(adsApplicationEnabled !== undefined
+        ? { adsApplicationEnabled }
+        : {}),
       ...(couponIssuePrice !== undefined ? { couponIssuePrice } : {}),
       ...(couponSettings !== undefined ? { couponSettings } : {}),
       ...(pushPrice !== undefined ? { pushPrice } : {}),

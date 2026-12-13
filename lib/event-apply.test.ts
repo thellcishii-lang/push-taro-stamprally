@@ -14,6 +14,9 @@ import {
   isDelistedExpired,
   materializeApplication,
   parseApplicationInput,
+  buildAdApplicationApplicantEmail,
+  buildAdApplicationOrganizerEmail,
+  listAdApplicationsForAdmin,
   startAdApplication,
   startShopApplication,
   verifyAndApplyApplication,
@@ -375,10 +378,12 @@ function setup(options?: {
   billingAvailable?: boolean;
   billingOptionEnabled?: boolean;
   adsOptionEnabled?: boolean;
+  adsApplicationEnabled?: boolean;
 }) {
   const { db, store } = createFakeDb();
   const stripe = createFakeStripe();
   const registerCalls: Array<Record<string, unknown>> = [];
+  const sentMails: Array<{ to: string; subject: string; html: string }> = [];
 
   store.set(`events/${EVENT_ID}`, {
     name: 'テストプロジェクト',
@@ -388,6 +393,9 @@ function setup(options?: {
       options?.shopMonthlyPrice === undefined ? 3000 : options.shopMonthlyPrice,
     adsEnabled: options?.adsEnabled ?? true,
     adsPrice: options?.adsPrice === undefined ? 5000 : options.adsPrice,
+    ...(options?.adsApplicationEnabled !== undefined
+      ? { adsApplicationEnabled: options.adsApplicationEnabled }
+      : {}),
   });
   store.set(`organizers/${CONTRACT_ID}/billing/stripe`, {
     secretKey: 'sk_test_abcdefghijklmnop',
@@ -409,6 +417,11 @@ function setup(options?: {
       }) as AdAvailability,
     resolveAdsOption: async () => options?.adsOptionEnabled ?? true,
     stripeFactory: () => stripe.client,
+    sendMail: async (args) => {
+      sentMails.push(args);
+      return { success: true };
+    },
+    resolveOrganizerEmail: async () => 'organizer@example.com',
     register: async (input) => {
       registerCalls.push({ ...input });
       const exhibitorId = input.exhibitorId!;
@@ -445,7 +458,7 @@ function setup(options?: {
       .filter(([path]) => path.startsWith(`events/${EVENT_ID}/applications/`))
       .map(([path, data]) => ({ id: path.split('/').pop()!, data }));
 
-  return { db, store, stripe, deps, registerCalls, exhibitorDocs, applicationDocs };
+  return { db, store, stripe, deps, registerCalls, sentMails, exhibitorDocs, applicationDocs };
 }
 
 function completedEventFor(session: FakeSession): StripeWebhookEventLike {
@@ -869,7 +882,106 @@ describe('広告の自己申込', () => {
       deps,
     );
     expect(result).toMatchObject({ ok: false, status: 409 });
-    if (!result.ok) expect(result.error).toContain('ログイン');
+    if (!result.ok) {
+      expect(result.error).toContain('広告主ログイン画面');
+      expect(result.error).not.toContain('店舗ページ');
+    }
+  });
+
+  it('申込フォームがオフなら受け付けない（404）で、申込ページ情報も不可になる', async () => {
+    const { db, deps } = setup({ adsApplicationEnabled: false });
+    expect(
+      await startAdApplication(
+        db,
+        EVENT_ID,
+        { name: '協賛', email: 'sponsor@example.com' },
+        deps,
+      ),
+    ).toMatchObject({ ok: false, status: 404 });
+    const info = await getApplyPageInfo(db, EVENT_ID, deps);
+    expect(info?.ad.available).toBe(false);
+  });
+
+  it('有料の申込で管理人・申込者の両方へメールが届き、申込者宛に支払いリンクが入る', async () => {
+    const { db, deps, sentMails } = setup();
+    const started = await startAdApplication(
+      db,
+      EVENT_ID,
+      { name: '協賛企業', email: 'sponsor@example.com' },
+      deps,
+    );
+    expect(started).toMatchObject({ ok: true, status: 'pending' });
+    expect(sentMails).toHaveLength(2);
+    const organizerMail = sentMails.find(
+      (mail) => mail.to === 'organizer@example.com',
+    );
+    const applicantMail = sentMails.find(
+      (mail) => mail.to === 'sponsor@example.com',
+    );
+    expect(organizerMail?.subject).toContain('広告掲載のお申し込み');
+    expect(organizerMail?.html).toContain('協賛企業');
+    expect(applicantMail?.html).toContain('checkout.stripe.test');
+    expect(applicantMail?.html).toContain('広告主ログイン');
+    expect(applicantMail?.html).not.toContain('参加店');
+  });
+
+  it('無料の申込では管理人へ完了通知が届く（申込者へはパスワードメールが別途）', async () => {
+    const { db, deps, sentMails } = setup({ adsPrice: 0 });
+    const started = await startAdApplication(
+      db,
+      EVENT_ID,
+      { name: '協賛企業', email: 'sponsor@example.com' },
+      deps,
+    );
+    expect(started).toMatchObject({ ok: true, status: 'completed' });
+    expect(sentMails).toHaveLength(1);
+    expect(sentMails[0].to).toBe('organizer@example.com');
+  });
+
+  it('申込一覧（管理画面用）に広告申込だけが支払いリンク付きで並ぶ', async () => {
+    const { db, deps } = setup();
+    await startAdApplication(
+      db,
+      EVENT_ID,
+      { name: '協賛企業', email: 'sponsor@example.com' },
+      deps,
+    );
+    await startShopApplication(
+      db,
+      EVENT_ID,
+      { name: '店A', email: 'shop@example.com' },
+      deps,
+    );
+    const applications = await listAdApplicationsForAdmin(db, EVENT_ID);
+    expect(applications).toHaveLength(1);
+    expect(applications[0]).toMatchObject({
+      name: '協賛企業',
+      status: 'pending',
+      amount: 5000,
+    });
+    expect(applications[0].checkoutUrl).toContain('checkout.stripe.test');
+  });
+});
+
+describe('広告申込メールの文面', () => {
+  it('管理人宛・申込者宛とも広告主の呼び名で、参加店と呼ばない', () => {
+    const organizer = buildAdApplicationOrganizerEmail({
+      eventName: 'テストプロジェクト',
+      applicantName: '協賛企業',
+      applicantEmail: 'sponsor@example.com',
+      amount: 5000,
+    });
+    expect(organizer.html).toContain('広告主名: 協賛企業');
+    expect(organizer.html).not.toContain('参加店');
+    const applicant = buildAdApplicationApplicantEmail({
+      eventName: 'テストプロジェクト',
+      applicantName: '協賛企業',
+      amount: 5000,
+      checkoutUrl: 'https://checkout.stripe.test/cs_1',
+    });
+    expect(applicant.html).toContain('https://checkout.stripe.test/cs_1');
+    expect(applicant.html).toContain('広告主ログイン');
+    expect(applicant.html).not.toContain('参加店');
   });
 });
 

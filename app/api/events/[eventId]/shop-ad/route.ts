@@ -10,6 +10,7 @@ import { requireEventExhibitor } from '@/lib/event-auth';
 import { db } from '@/lib/firebase-admin';
 import {
   getAdPlacement,
+  getAdvertiserPageState,
   getShopAd,
   isAdEligible,
   isAdSubscribedForStatus,
@@ -31,10 +32,11 @@ export async function GET(
   if ('error' in guard) return guard.error;
   const { event, exhibitor } = guard;
 
-  const [ad, placement, adsOptionEnabled] = await Promise.all([
+  const [ad, placement, adsOptionEnabled, advertiserPage] = await Promise.all([
     getShopAd(db, eventId, exhibitor.id),
     getAdPlacement(db, eventId, exhibitor.id),
     resolveAdsOptionEnabled(event.ownerUid),
+    getAdvertiserPageState(db, eventId, exhibitor.id),
   ]);
   // 広告オプション（主催者の契約）が無効な間は、プロジェクト設定が
   // ON でも広告機能はすべて止まる（申請・申込・掲載のいずれも不可）。
@@ -76,6 +78,9 @@ export async function GET(
     eligible,
     // 自店の広告（掲載版・申請版・却下履歴）
     ad,
+    // 広告主ページ（協賛のみ編集可。参加店にも現在値を返すが編集は不可）
+    advertiserPage: advertiserPage.page,
+    pageStyle: advertiserPage.pageStyle,
   });
 }
 

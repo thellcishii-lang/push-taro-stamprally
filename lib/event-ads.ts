@@ -41,6 +41,12 @@ import {
 import { isHttpsUrl, type EventConfig } from './event';
 import { resolveAppOrigin } from './app-origin';
 import {
+  parseAdvertiserPage,
+  parseAdvertiserPageStyle,
+  type AdvertiserPage,
+  type AdvertiserPageStyle,
+} from './event-advertiser';
+import {
   BILLING_PAYMENTS_COLLECTION,
   createStripeClient,
   getStripeBillingSettings,
@@ -360,6 +366,11 @@ export interface PublicAd {
   title: string;
   text: string;
   linkUrl: string | null;
+  /**
+   * 広告主ページの見せ方（ベーシック / LP風）。協賛の広告だけが持つ。
+   * 特設サイト（本家）の描画はこれを見て LP風の動きを付ける。
+   */
+  pageStyle: AdvertiserPageStyle;
 }
 
 export interface PublicAdCandidate {
@@ -367,6 +378,8 @@ export interface PublicAdCandidate {
   shopName: string;
   /** 協賛（広告専用アカウント）かどうか */
   isSponsor: boolean;
+  /** 広告主ページの見せ方（協賛のみ意味を持つ） */
+  pageStyle?: AdvertiserPageStyle;
   ad: ShopAd;
   /** 公開一覧に載る店かどうか（掲載設定 かつ 課金停止でない） */
   listed: boolean;
@@ -409,6 +422,9 @@ export function selectPublicAds(
       title: candidate.ad.live!.title,
       text: candidate.ad.live!.text,
       linkUrl: candidate.ad.live!.linkUrl,
+      pageStyle: candidate.isSponsor
+        ? (candidate.pageStyle ?? 'basic')
+        : 'basic',
     }));
 }
 
@@ -601,6 +617,7 @@ export async function listPublicAds(
         ? String(doc.data().name ?? '')
         : profile.displayName || String(doc.data().name ?? ''),
       isSponsor,
+      pageStyle: parseAdvertiserPageStyle(doc.data().pageStyle),
       ad: parseShopAd(doc.data().ad),
       // 協賛は広告のためだけに存在するので、プロフィール掲載設定や
       // 店舗課金の停止では落とさない（承認と広告の契約状態だけで決まる）
@@ -1199,4 +1216,301 @@ export async function applyAdWebhookEffect(
     ...effect.placementPatch,
   });
   return { applied: true, duplicate: false };
+}
+
+// ─── 協賛（広告主）の同格化: 広告主ページ・管理一覧・手動入金 ───
+
+/** 公開用の広告主ページ1件（特設サイト・アプリの広告主ページ向け）。 */
+export interface PublicAdvertiser {
+  exhibitorId: string;
+  /** 広告主の名前（登録名） */
+  name: string;
+  description: string;
+  imageUrl: string | null;
+  linkUrl: string | null;
+  pageStyle: AdvertiserPageStyle;
+  /** 掲載中の広告（広告ページへの導線用）。無ければ null */
+  ad: PublicAd | null;
+}
+
+export interface AdvertiserPageState {
+  page: AdvertiserPage;
+  pageStyle: AdvertiserPageStyle;
+}
+
+/** 自分の広告主ページ（未設定なら空＋ベーシック）。 */
+export async function getAdvertiserPageState(
+  db: Firestore,
+  eventId: string,
+  exhibitorId: string,
+): Promise<AdvertiserPageState> {
+  const snap = await exhibitorRef(db, eventId, exhibitorId).get();
+  return {
+    page: parseAdvertiserPage(snap.data()?.advertiserPage),
+    pageStyle: parseAdvertiserPageStyle(snap.data()?.pageStyle),
+  };
+}
+
+export type SaveAdvertiserPageResult =
+  | { ok: true; state: AdvertiserPageState }
+  | { ok: false; status: number; error: string };
+
+/** 広告主ページを保存する（協賛アカウントだけ。参加店は店舗ページ側）。 */
+export async function saveAdvertiserPage(
+  db: Firestore,
+  eventId: string,
+  exhibitorId: string,
+  page: AdvertiserPage,
+  pageStyle: AdvertiserPageStyle,
+): Promise<SaveAdvertiserPageResult> {
+  const ref = exhibitorRef(db, eventId, exhibitorId);
+  const snap = await ref.get();
+  if (!snap.exists) {
+    return { ok: false, status: 404, error: '広告主が見つかりません' };
+  }
+  if (parseExhibitorKind(snap.data()?.kind) !== 'advertiser') {
+    return {
+      ok: false,
+      status: 403,
+      error: '広告主ページは広告主アカウントだけが編集できます',
+    };
+  }
+  await ref.update({ advertiserPage: page, pageStyle });
+  return { ok: true, state: { page, pageStyle } };
+}
+
+/**
+ * 公開する広告主ページの一覧。掲載可否は広告と同じ判定
+ * （selectPublicAds の結果に載る協賛だけ）で決める: 掲載中の広告が
+ * あり、料金条件を通った協賛のページだけを公開する。
+ */
+export async function listPublicAdvertisers(
+  db: Firestore,
+  eventId: string,
+): Promise<PublicAdvertiser[]> {
+  const ads = await listPublicAds(db, eventId);
+  const sponsorAds = ads.filter((ad) => ad.isSponsor);
+  if (sponsorAds.length === 0) return [];
+  const advertisers: PublicAdvertiser[] = [];
+  for (const ad of sponsorAds) {
+    const state = await getAdvertiserPageState(db, eventId, ad.exhibitorId);
+    advertisers.push({
+      exhibitorId: ad.exhibitorId,
+      name: ad.shopName,
+      description: state.page.description,
+      imageUrl: state.page.imageUrl,
+      linkUrl: state.page.linkUrl,
+      pageStyle: state.pageStyle,
+      ad,
+    });
+  }
+  return advertisers;
+}
+
+/** 管理画面用: 協賛1件（広告管理の広告主一覧の行）。 */
+export interface AdminAdvertiserEntry {
+  exhibitorId: string;
+  name: string;
+  email: string | null;
+  hasAccessCode: boolean;
+  page: AdvertiserPage;
+  pageStyle: AdvertiserPageStyle;
+  ad: ShopAd;
+  adStatus: ShopAdStatus;
+  /** 広告の契約状態（未申込は null） */
+  placementStatus: AdPlacementStatus | null;
+  monthlyAmount: number | null;
+  /** 発行済みの支払いページURL（未払いの間だけ意味を持つ） */
+  checkoutUrl: string | null;
+  /** Stripe のサブスクリプションが生きているか（手動入金の二重計上防止用） */
+  stripeSubscribed: boolean;
+  createdAt: string | null;
+}
+
+/** 管理画面用: 協賛（kind: 'advertiser'）の一覧。登録が古い順。 */
+export async function listAdvertisersForAdmin(
+  db: Firestore,
+  eventId: string,
+): Promise<AdminAdvertiserEntry[]> {
+  const [exhibitorsSnap, placementsSnap] = await Promise.all([
+    db
+      .collection('events')
+      .doc(eventId)
+      .collection(EVENT_EXHIBITORS_COLLECTION)
+      .get(),
+    db
+      .collection('events')
+      .doc(eventId)
+      .collection(AD_PLACEMENTS_COLLECTION)
+      .get(),
+  ]);
+  const placements = new Map<string, AdPlacement>();
+  for (const doc of placementsSnap.docs) {
+    placements.set(doc.id, toAdPlacement(doc.id, doc.data()));
+  }
+  const entries: AdminAdvertiserEntry[] = [];
+  for (const doc of exhibitorsSnap.docs) {
+    const data = doc.data();
+    if (parseExhibitorKind(data.kind) !== 'advertiser') continue;
+    if (typeof data.closedAt === 'string' && data.closedAt) continue;
+    const ad = parseShopAd(data.ad);
+    const placement = placements.get(doc.id) ?? null;
+    entries.push({
+      exhibitorId: doc.id,
+      name: String(data.name ?? ''),
+      email: typeof data.email === 'string' && data.email ? data.email : null,
+      hasAccessCode:
+        typeof data.accessCode === 'string' && data.accessCode.length > 0,
+      page: parseAdvertiserPage(data.advertiserPage),
+      pageStyle: parseAdvertiserPageStyle(data.pageStyle),
+      ad,
+      adStatus: adStatusOf(ad),
+      placementStatus: placement?.status ?? null,
+      monthlyAmount: placement?.monthlyAmount ?? null,
+      checkoutUrl: placement?.checkoutUrl ?? null,
+      stripeSubscribed:
+        placement !== null &&
+        placement.stripeSubscriptionId !== null &&
+        isAdSubscribedForStatus(placement.status),
+      createdAt:
+        typeof data.createdAt === 'string'
+          ? data.createdAt
+          : (data.createdAt?.toDate?.().toISOString() ?? null),
+    });
+  }
+  return entries.sort((a, b) => {
+    const aAt = a.createdAt ?? '';
+    const bAt = b.createdAt ?? '';
+    if (aAt !== bAt) return aAt.localeCompare(bAt);
+    return a.name.localeCompare(b.name, 'ja');
+  });
+}
+
+// ─── 協賛の手動入金（銀行振込・現金） ───
+
+export interface ManualAdPaymentInput {
+  amount: number;
+  /** 入金日 'YYYY-MM-DD'（JST） */
+  paidDate: string;
+  note: string | null;
+}
+
+export type ParseManualAdPaymentResult =
+  | { ok: true; value: ManualAdPaymentInput }
+  | { ok: false; error: string };
+
+/** 広告の手動入金リクエストの検証（純粋関数）。店舗課金の手動入金と同じ作法。 */
+export function parseManualAdPaymentInput(
+  body: unknown,
+): ParseManualAdPaymentResult {
+  if (typeof body !== 'object' || body === null) {
+    return { ok: false, error: 'リクエスト形式が不正です' };
+  }
+  const b = body as Record<string, unknown>;
+  const amount = b.amount;
+  if (
+    typeof amount !== 'number' ||
+    !Number.isInteger(amount) ||
+    amount <= 0 ||
+    amount > 10_000_000
+  ) {
+    return { ok: false, error: '金額は1円以上の整数で入力してください' };
+  }
+  const paidDate = b.paidDate;
+  if (
+    typeof paidDate !== 'string' ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(paidDate) ||
+    Number.isNaN(new Date(`${paidDate}T00:00:00+09:00`).getTime())
+  ) {
+    return { ok: false, error: '入金日が不正です' };
+  }
+  let note: string | null = null;
+  if (b.note !== undefined && b.note !== null && b.note !== '') {
+    if (typeof b.note !== 'string') return { ok: false, error: 'メモが不正です' };
+    note = b.note.trim().slice(0, 200) || null;
+  }
+  return { ok: true, value: { amount, paidDate, note } };
+}
+
+export type RecordManualAdPaymentResult =
+  | { ok: true; paymentId: string; placement: AdPlacement }
+  | { ok: false; status: number; error: string };
+
+/**
+ * 広告の手動入金を記録し、広告の契約状態を支払い済み（active）にする。
+ * 記録は Stripe 経由と同じ billingPayments に kind: 'ad-placement' /
+ * source: 'manual' で残るため、集計・CSV にそのまま載る。
+ * 二重計上防止（PR #58 の店舗課金と同じ考え方）:
+ * - Stripe のサブスクリプションが生きている（active / past_due）間は
+ *   手動記録を受け付けない（同じ月の Stripe 請求と二重に数えるため）。
+ * - 集計側でも dedupeBillingPayments が同月・同額・同種別の手動記録を
+ *   Stripe 記録と重なった分だけ落とす。
+ */
+export async function recordManualAdPayment(
+  db: Firestore,
+  eventId: string,
+  exhibitorId: string,
+  input: ManualAdPaymentInput,
+): Promise<RecordManualAdPaymentResult> {
+  const exhibitorSnap = await exhibitorRef(db, eventId, exhibitorId).get();
+  if (!exhibitorSnap.exists) {
+    return { ok: false, status: 404, error: '広告主が見つかりません' };
+  }
+  if (parseExhibitorKind(exhibitorSnap.data()?.kind) !== 'advertiser') {
+    return {
+      ok: false,
+      status: 403,
+      error: '広告の手動入金は広告主だけが対象です',
+    };
+  }
+  const existing = await getAdPlacement(db, eventId, exhibitorId);
+  if (
+    existing &&
+    existing.stripeSubscriptionId &&
+    isAdSubscribedForStatus(existing.status)
+  ) {
+    return {
+      ok: false,
+      status: 409,
+      error:
+        'Stripeでお支払い中のため、手動入金は記録できません（二重計上を防ぐためです）',
+    };
+  }
+  if (existing?.status === 'canceled') {
+    return {
+      ok: false,
+      status: 409,
+      error: '解約済みの広告契約には手動入金を記録できません',
+    };
+  }
+  const paidAt = new Date(`${input.paidDate}T12:00:00+09:00`).toISOString();
+  const paymentsRef = db
+    .collection('events')
+    .doc(eventId)
+    .collection(BILLING_PAYMENTS_COLLECTION);
+  const paymentId = `manual_${paymentsRef.doc().id}`;
+  await paymentsRef.doc(paymentId).create({
+    exhibitorId,
+    kind: AD_PLACEMENT_KIND,
+    targetId: null,
+    amount: input.amount,
+    status: 'paid',
+    paidAt,
+    occurredAt: new Date().toISOString(),
+    stripeEventId: null,
+    stripeInvoiceId: null,
+    stripeCheckoutSessionId: null,
+    source: 'manual',
+    note: input.note,
+  });
+  const placement = await writeAdPlacement(db, eventId, exhibitorId, {
+    status: 'active',
+    monthlyAmount:
+      existing && existing.monthlyAmount > 0
+        ? existing.monthlyAmount
+        : input.amount,
+    checkoutUrl: null,
+    checkoutSessionId: null,
+  });
+  return { ok: true, paymentId, placement };
 }

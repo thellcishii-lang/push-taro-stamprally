@@ -714,6 +714,28 @@ describe('dedupeBillingPayments（手動とStripeの二重計上ガード）', (
     expect(dedupeBillingPayments(payments).map((p) => p.id)).toEqual(['evt_1']);
   });
 
+  it('広告掲載（ad-placement）の手動記録もStripe記録と二重に数えない', () => {
+    const payments = [
+      paymentRecord({ kind: 'ad-placement', exhibitorId: 'adv-1', amount: 5000 }),
+      paymentRecord({
+        id: 'manual_ad_1',
+        kind: 'ad-placement',
+        exhibitorId: 'adv-1',
+        amount: 5000,
+        source: 'manual',
+        stripeInvoiceId: null,
+        paidAt: '2026-11-12T03:00:00.000Z',
+        occurredAt: '2026-11-12T03:00:00.000Z',
+      }),
+    ];
+    expect(dedupeBillingPayments(payments).map((p) => p.id)).toEqual(['evt_1']);
+    const summary = summarizeBillingPayments(payments, [
+      { id: 'adv-1', name: '協賛企業', address: null },
+    ]);
+    expect(summary.totalPaidCount).toBe(1);
+    expect(summary.totalPaidAmount).toBe(5000);
+  });
+
   it('金額や店が違う手動記録は除かない', () => {
     const payments = [
       paymentRecord(),
