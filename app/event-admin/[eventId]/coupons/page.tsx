@@ -171,7 +171,7 @@ export default function EventCouponAdminPage() {
   const [exhibitorName, setExhibitorName] = useState('');
   const [exhibitorEmail, setExhibitorEmail] = useState('');
   const [exhibitorAddress, setExhibitorAddress] = useState('');
-  // 店舗課金オプションが有効な契約では登録時に住所が必須になる
+  // 課金オプションが有効な契約では登録時に住所が必須になる
   // （GET /exhibitors の billingAddressRequired で出し分ける）。
   const [billingAddressRequired, setBillingAddressRequired] = useState(false);
   const [exhibitorKind, setExhibitorKind] = useState<'shop' | 'advertiser' | 'spot'>('shop');

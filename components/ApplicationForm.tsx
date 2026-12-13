@@ -71,7 +71,7 @@ interface ApplyInfo {
   shop: {
     available: boolean;
     fee: number | null;
-    /** 店舗課金オプション ON のとき住所が必須（サーバー側でも検証する） */
+    /** 課金オプション ON のとき住所が必須（サーバー側でも検証する） */
     billingAddressRequired: boolean;
   };
   ad: { available: boolean; fee: number | null };
@@ -208,7 +208,7 @@ export default function ApplicationForm({
     }
   };
 
-  // 住所欄は参加店登録で、店舗課金オプションが有効なプロジェクトの
+  // 住所欄は参加店登録で、課金オプションが有効なプロジェクトの
   // ときだけ出す（必須）。広告申込では出さない。
   const addressRequired =
     flow === 'shop' && info?.shop.billingAddressRequired === true;

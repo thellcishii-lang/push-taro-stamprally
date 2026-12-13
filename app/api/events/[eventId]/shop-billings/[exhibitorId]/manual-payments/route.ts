@@ -1,5 +1,5 @@
 // app/api/events/[eventId]/shop-billings/[exhibitorId]/manual-payments/route.ts
-// 店舗課金オプション: Stripe を通らない入金（銀行振込・現金など）を
+// 課金オプション: Stripe を通らない入金（銀行振込・現金など）を
 // 主催者が手動で記録する。記録は入金一覧・集計・CSV にそのまま載る。
 // - 月額: 店の課金状態を支払い済みにし、期間を1ヶ月延ばす。
 // - 単発課金で対象（クーポン／プッシュ申請）を指定した場合は、金額を
@@ -55,6 +55,7 @@ export async function POST(
   return NextResponse.json({
     payment: result.payment,
     applied: result.applied,
+    ...(result.duplicate ? { duplicate: true } : {}),
     ...(result.reason ? { reason: result.reason } : {}),
   });
 }

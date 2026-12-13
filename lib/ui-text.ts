@@ -1189,7 +1189,7 @@ export const UI_TEXT = {
     zh: '已注册？点此登录（店铺页面）',
     ko: '이미 등록하셨나요? 여기서 로그인 (점포 페이지)',
   },
-  // 自己申込フォームの住所欄（店舗課金オプション ON のとき必須）。
+  // 自己申込フォームの住所欄（課金オプション ON のとき必須）。
   // 文言は管理画面側（ADMIN_TEXT の同名キー）と揃えている。
   exhibitorAddressLabel: {
     ja: '住所',
@@ -1198,10 +1198,10 @@ export const UI_TEXT = {
     ko: '주소',
   },
   exhibitorAddressNote: {
-    ja: '店舗課金オプションが有効なため、登録時に住所が必要です。ここで登録した住所は管理用で、特設サイトには公開されません。',
-    en: 'The shop billing option is enabled, so an address is required at registration. This address is for management use only and is not published on the special site.',
-    zh: '由于已启用店铺收费选项，登记时需要填写地址。此地址仅供管理使用，不会在特设网站上公开。',
-    ko: '매장 과금 옵션이 활성화되어 있어 등록 시 주소가 필요합니다. 여기에 등록한 주소는 관리용이며 특설 사이트에 공개되지 않습니다.',
+    ja: '課金オプションが有効なため、登録時に住所が必要です。ここで登録した住所は管理用で、特設サイトには公開されません。',
+    en: 'The billing option is enabled, so an address is required at registration. This address is for management use only and is not published on the special site.',
+    zh: '由于已启用收费选项，登记时需要填写地址。此地址仅供管理使用，不会在特设网站上公开。',
+    ko: '과금 옵션이 활성화되어 있어 등록 시 주소가 필요합니다. 여기에 등록한 주소는 관리용이며 특설 사이트에 공개되지 않습니다.',
   },
 } as const satisfies Record<string, Record<Locale, string>>;
 
@@ -3414,10 +3414,10 @@ export const ADMIN_TEXT = {
     ko: '주소',
   },
   exhibitorAddressNote: {
-    ja: '店舗課金オプションが有効なため、登録時に住所が必要です。ここで登録した住所は管理用で、特設サイトには公開されません。',
-    en: 'The shop billing option is enabled, so an address is required at registration. This address is for management use only and is not published on the special site.',
-    zh: '由于已启用店铺收费选项，登记时需要填写地址。此地址仅供管理使用，不会在特设网站上公开。',
-    ko: '매장 과금 옵션이 활성화되어 있어 등록 시 주소가 필요합니다. 여기에 등록한 주소는 관리용이며 특설 사이트에 공개되지 않습니다.',
+    ja: '課金オプションが有効なため、登録時に住所が必要です。ここで登録した住所は管理用で、特設サイトには公開されません。',
+    en: 'The billing option is enabled, so an address is required at registration. This address is for management use only and is not published on the special site.',
+    zh: '由于已启用收费选项，登记时需要填写地址。此地址仅供管理使用，不会在特设网站上公开。',
+    ko: '과금 옵션이 활성화되어 있어 등록 시 주소가 필요합니다. 여기에 등록한 주소는 관리용이며 특설 사이트에 공개되지 않습니다.',
   },
   exhibitorKindLabel: {
     ja: 'アカウントの種類',
@@ -4404,10 +4404,10 @@ export const ADMIN_TEXT = {
     ko: '광고',
   },
   siteAdsNote: {
-    ja: '特設サイトに広告ページができ、参加店が月額で広告を出せます。内容はラリーと無関係なお店の宣伝で構いません。掲載には主催者の承認が必要です（承認は「広告管理」画面で行います）。',
-    en: 'Adds an ad page to the special site where shops can run monthly ads. Content can be any shop promotion, unrelated to the rally. Ads need your approval (in the Ads screen) before they go live.',
-    zh: '特设网站将增加广告页面，参与店铺可按月投放广告。内容可以是与集章活动无关的店铺宣传。展示前需要管理人批准（在"广告管理"页面进行）。',
-    ko: '특설 사이트에 광고 페이지가 생겨 참여 매장이 월 단위로 광고를 낼 수 있습니다. 내용은 랠리와 무관한 매장 홍보여도 됩니다. 게재에는 관리인 승인이 필요합니다(승인은 "광고 관리" 화면에서).',
+    ja: '特設サイトに広告ページができ、参加店・協賛が月額で広告を出せます。掲載には主催者の承認が必要です。',
+    en: 'Adds an ad page to the special site where shops and sponsors can run monthly ads. Ads need your approval before they go live.',
+    zh: '特设网站将增加广告页面，参与店铺和赞助方可以按月投放广告。展示前需要主办方批准。',
+    ko: '특설 사이트에 광고 페이지가 생겨 참여 매장과 협찬이 월 단위로 광고를 낼 수 있습니다. 게재에는 주최자 승인이 필요합니다.',
   },
   siteAdsEnabledLabel: {
     ja: '広告を有効にする',
@@ -4446,10 +4446,10 @@ export const ADMIN_TEXT = {
     ko: '매장 유료 기능(쿠폰 발행・푸시 발송)',
   },
   siteShopChargesNote: {
-    ja: '参加店が店舗ページから自店のクーポンを発行したり、プッシュ配信を申請したりするときの手数料です。空欄または0円にすると無料になります。有料の間は、主催者のStripe設定（店舗課金オプション）で支払われます。プッシュ配信は料金にかかわらず主催者の承認後に配信されます。',
-    en: 'Fees charged when shops publish their own coupons or request a push notification from their shop page. Leave blank or set 0 to make them free. When paid, shops pay through your Stripe setup (shop billing option). Push requests are always sent only after your approval.',
-    zh: '参与店铺从店铺页面发行本店优惠券或申请推送时的手续费。留空或设为0日元即免费。收费时通过管理人的Stripe设置（店铺收费选项）付款。推送无论是否收费，都在管理人批准后发送。',
-    ko: '참여 매장이 매장 페이지에서 쿠폰을 발행하거나 푸시 발송을 신청할 때의 수수료입니다. 비워 두거나 0엔으로 하면 무료가 됩니다. 유료일 때는 관리인의 Stripe 설정(매장 과금 옵션)으로 결제됩니다. 푸시 발송은 요금과 관계없이 관리인 승인 후 발송됩니다.',
+    ja: '参加店が店舗ページから自店のクーポンを発行したり、プッシュ配信を申請したりするときの手数料です。空欄または0円にすると無料になります。有料の間は、主催者のStripe設定（課金オプション）で支払われます。プッシュ配信は料金にかかわらず主催者の承認後に配信されます。',
+    en: 'Fees charged when shops publish their own coupons or request a push notification from their shop page. Leave blank or set 0 to make them free. When paid, shops pay through your Stripe setup (billing option). Push requests are always sent only after your approval.',
+    zh: '参与店铺从店铺页面发行本店优惠券或申请推送时的手续费。留空或设为0日元即免费。收费时通过管理人的Stripe设置（收费选项）付款。推送无论是否收费，都在管理人批准后发送。',
+    ko: '참여 매장이 매장 페이지에서 쿠폰을 발행하거나 푸시 발송을 신청할 때의 수수료입니다. 비워 두거나 0엔으로 하면 무료가 됩니다. 유료일 때는 관리인의 Stripe 설정(과금 옵션)으로 결제됩니다. 푸시 발송은 요금과 관계없이 관리인 승인 후 발송됩니다.',
   },
   siteCouponIssuePriceLabel: {
     ja: 'クーポン発行手数料（1件・円）',
@@ -4842,16 +4842,119 @@ export const ADMIN_TEXT = {
     ko: '처리에 실패했습니다',
   },
   adsSettingsOffNote: {
-    ja: '広告は現在オフです。「特設サイト編集」で有効にすると、参加店が広告を出せるようになります。',
-    en: 'Ads are currently off. Enable them in the site editor so shops can submit ads.',
-    zh: '广告目前已关闭。在"特设网站编辑"中启用后，参与店铺即可投放广告。',
-    ko: '광고는 현재 꺼져 있습니다. "특설 사이트 편집"에서 활성화하면 참여 매장이 광고를 낼 수 있습니다.',
+    ja: '広告は現在オフです。下の広告設定で有効にすると、参加店が広告を出せるようになります。',
+    en: 'Ads are currently off. Enable them in the ad settings below so shops can submit ads.',
+    zh: '广告目前已关闭。在下方广告设置中启用后，参与店铺即可投放广告。',
+    ko: '광고는 현재 꺼져 있습니다. 아래 광고 설정에서 활성화하면 참여 매장이 광고를 낼 수 있습니다.',
   },
   adsOptionRequiredNote: {
     ja: '広告オプションが無効のため、広告の承認・却下はできません。広告オプションの契約が必要です。',
     en: 'The ads option is not active, so ads cannot be approved or rejected. An ads option contract is required.',
     zh: '广告选项未启用，无法批准或拒绝广告。需要签约广告选项。',
     ko: '광고 옵션이 비활성화되어 있어 광고를 승인하거나 거부할 수 없습니다. 광고 옵션 계약이 필요합니다.',
+  },
+  // ─── 広告設定（広告管理へ移動。文案は要確認） ───
+  adsSettingsSaveButton: {
+    ja: '広告設定を保存',
+    en: 'Save ad settings',
+    zh: '保存广告设置',
+    ko: '광고 설정 저장',
+  },
+  adsSettingsSavedOn: {
+    ja: '広告設定を保存しました（オン）',
+    en: 'Ad settings saved (on)',
+    zh: '广告设置已保存（开启）',
+    ko: '광고 설정을 저장했습니다(켜짐)',
+  },
+  adsSettingsSavedOff: {
+    ja: '広告設定を保存しました（オフ）',
+    en: 'Ad settings saved (off)',
+    zh: '广告设置已保存（关闭）',
+    ko: '광고 설정을 저장했습니다(꺼짐)',
+  },
+  adsSettingsSaveFailed: {
+    ja: '広告設定の保存に失敗しました',
+    en: 'Failed to save ad settings',
+    zh: '保存广告设置失败',
+    ko: '광고 설정 저장에 실패했습니다',
+  },
+  adsOnBadge: {
+    ja: 'オン',
+    en: 'On',
+    zh: '开启',
+    ko: '켜짐',
+  },
+  adsOffBadge: {
+    ja: 'オフ',
+    en: 'Off',
+    zh: '关闭',
+    ko: '꺼짐',
+  },
+  adsOptionApplyTitle: {
+    ja: '広告オプション',
+    en: 'Ads option',
+    zh: '广告选项',
+    ko: '광고 옵션',
+  },
+  adsOptionApplyNote: {
+    ja: '広告オプションが有効になっていないため、広告を有効にできません。申し込みは契約ページで行います。',
+    en: 'The ads option is not active, so ads cannot be enabled. Apply on the contract page.',
+    zh: '广告选项尚未启用，无法启用广告。请在合同页面申请。',
+    ko: '광고 옵션이 활성화되어 있지 않아 광고를 켤 수 없습니다. 신청은 계약 페이지에서 합니다.',
+  },
+  adsOptionApplyButton: {
+    ja: '申し込む',
+    en: 'Apply',
+    zh: '申请',
+    ko: '신청하기',
+  },
+  billingOptionApplyTitle: {
+    ja: '課金オプション（参加店課金）',
+    en: 'Billing option (shop billing)',
+    zh: '收费选项（店铺收费）',
+    ko: '과금 옵션(매장 과금)',
+  },
+  billingOptionApplyNote: {
+    ja: '課金オプションが有効になっていないため、この画面は使えません。申し込みは契約ページで行います。',
+    en: 'The billing option is not enabled, so this page is unavailable. Apply on the contract page.',
+    zh: '收费选项尚未启用，无法使用此页面。请在合同页面申请。',
+    ko: '과금 옵션이 활성화되어 있지 않아 이 페이지를 사용할 수 없습니다. 신청은 계약 페이지에서 합니다.',
+  },
+  billingOptionApplyButton: {
+    ja: '申し込む',
+    en: 'Apply',
+    zh: '申请',
+    ko: '신청하기',
+  },
+  navAiSettings: {
+    ja: 'AI設定',
+    en: 'AI settings',
+    zh: 'AI 设置',
+    ko: 'AI 설정',
+  },
+  aiSettingsPageTitle: {
+    ja: 'AI設定',
+    en: 'AI settings',
+    zh: 'AI 设置',
+    ko: 'AI 설정',
+  },
+  aiSettingsEntryNote: {
+    ja: 'AI編集キーの発行と接続ガイド、編集履歴はAI設定画面で行います。',
+    en: 'Issue AI editing keys, check the connection guide and edit history on the AI settings screen.',
+    zh: 'AI 编辑密钥的发行、连接指南与编辑记录在 AI 设置页面进行。',
+    ko: 'AI 편집 키 발급과 연결 가이드, 편집 기록은 AI 설정 화면에서 합니다.',
+  },
+  aiSettingsEntryButton: {
+    ja: 'AI設定を開く',
+    en: 'Open AI settings',
+    zh: '打开 AI 设置',
+    ko: 'AI 설정 열기',
+  },
+  billingManualDuplicate: {
+    ja: '同じ入金がすでに記録されています（二重記録を防ぐため、今回は記録しませんでした）',
+    en: 'This payment is already recorded (not recorded again, to prevent double counting)',
+    zh: '该笔收款已记录（为防止重复计算，本次未再记录）',
+    ko: '같은 입금이 이미 기록되어 있습니다(중복 기록을 막기 위해 이번에는 기록하지 않았습니다)',
   },
   adsLiveBadge: {
     ja: '掲載中',
@@ -5466,22 +5569,22 @@ export const ADMIN_TEXT = {
     ko: '복사했습니다',
   },
   billingPageTitle: {
-    ja: '店舗課金',
-    en: 'Shop billing',
-    zh: '店铺收费',
-    ko: '점포 과금',
+    ja: '課金',
+    en: 'Billing',
+    zh: '收费',
+    ko: '과금',
   },
   billingOptionOffTitle: {
-    ja: '店舗課金オプションは有効になっていません',
-    en: 'The shop billing option is not enabled',
-    zh: '店铺收费选项尚未启用',
-    ko: '점포 과금 옵션이 활성화되어 있지 않습니다',
+    ja: '課金オプション（参加店課金）は有効になっていません',
+    en: 'The billing option (shop billing) is not enabled',
+    zh: '收费选项（店铺收费）尚未启用',
+    ko: '과금 옵션(매장 과금)이 활성화되어 있지 않습니다',
   },
   billingOptionOffNote: {
-    ja: 'この契約では店舗課金オプションが有効になっていないため、この画面は使えません。オプションの追加については運営にお問い合わせください。',
-    en: 'Shop billing is not enabled for this contract, so this page is unavailable. Please contact the operator to add the option.',
-    zh: '此合同未启用店铺收费选项，因此无法使用此页面。关于添加选项，请联系运营方。',
-    ko: '이 계약에서는 점포 과금 옵션이 활성화되어 있지 않아 이 페이지를 사용할 수 없습니다. 옵션 추가는 운영자에게 문의해 주세요.',
+    ja: 'この契約では課金オプションが有効になっていないため、この画面は使えません。下のボタンから申し込めます。',
+    en: 'The billing option is not enabled for this contract, so this page is unavailable. You can apply with the button below.',
+    zh: '此合同未启用收费选项，因此无法使用此页面。可通过下方按钮申请。',
+    ko: '이 계약에서는 과금 옵션이 활성화되어 있지 않아 이 페이지를 사용할 수 없습니다. 아래 버튼으로 신청할 수 있습니다.',
   },
   billingStripeTitle: {
     ja: 'Stripe 設定（あなたの Stripe アカウント）',

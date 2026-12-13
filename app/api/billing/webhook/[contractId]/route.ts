@@ -1,5 +1,5 @@
 // app/api/billing/webhook/[contractId]/route.ts
-// 店舗課金オプションの Stripe Webhook 受信口。
+// 課金オプションの Stripe Webhook 受信口。
 // 店舗課金とトップ掲載（特設サイトの先頭5枠）と広告と店舗の単発
 // 課金（クーポン発行・プッシュ申請）と自己申込（参加店登録・広告
 // 申込）で共用し、metadata.kind = 'top-placement' / 'ad-placement' /

@@ -146,9 +146,21 @@ export async function PUT(
         body.topPlacementEnabled,
       ),
       topPlacementPrice: normalizeTopPlacementPrice(body.topPlacementPrice),
-      adsEnabled: normalizeAdsEnabled(body.adsEnabled),
-      adsSlots: normalizeAdsSlots(body.adsSlots),
-      adsPrice: normalizeAdsPrice(body.adsPrice),
+      // 広告設定の保存口は広告管理（PATCH /api/events/[eventId]）へ移した。
+      // ここでは省略された広告項目を現在の値のまま保持し、特設サイト
+      // 編集の保存で広告設定が消えないようにする。
+      adsEnabled:
+        body.adsEnabled === undefined
+          ? guard.event.adsEnabled
+          : normalizeAdsEnabled(body.adsEnabled),
+      adsSlots:
+        body.adsSlots === undefined
+          ? guard.event.adsSlots
+          : normalizeAdsSlots(body.adsSlots),
+      adsPrice:
+        body.adsPrice === undefined
+          ? guard.event.adsPrice
+          : normalizeAdsPrice(body.adsPrice),
       couponIssuePrice: normalizeCouponIssuePrice(body.couponIssuePrice),
       pushPrice: normalizePushPrice(body.pushPrice),
       shopMonthlyPrice: normalizeShopMonthlyPrice(body.shopMonthlyPrice),

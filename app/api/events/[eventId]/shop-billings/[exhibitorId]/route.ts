@@ -1,5 +1,5 @@
 // app/api/events/[eventId]/shop-billings/[exhibitorId]/route.ts
-// 店舗課金オプション: 店の月額プランを作り、支払いページ（Stripe
+// 課金オプション: 店の月額プランを作り、支払いページ（Stripe
 // Checkout）の URL を発行する（主催者）。カード情報は Stripe の
 // ホスト型ページで扱い、このアプリには一切触れない。
 // 発行した URL は課金レコードに保存され、管理画面に表示される

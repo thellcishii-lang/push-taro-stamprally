@@ -187,12 +187,8 @@ export default function SiteEditAdminPage() {
   const [pageOptions, setPageOptions] = useState<BlockEditorPageOption[]>([]);
   const [topPlacementEnabled, setTopPlacementEnabled] = useState(false);
   const [topPlacementPrice, setTopPlacementPrice] = useState('');
-  const [adsEnabled, setAdsEnabled] = useState(false);
-  const [adsSlots, setAdsSlots] = useState('5');
-  const [adsPrice, setAdsPrice] = useState('');
-  // 広告オプション（本家との別料金契約）。読み取り専用で、契約状態は
-  // 本家側からプロビジョニングで届く。無効な間は広告を有効にできない。
-  const [adsOptionEnabled, setAdsOptionEnabled] = useState(false);
+  // 広告設定（ON/OFF・枠数・料金）は広告管理画面へ移した（2026-12-13）。
+  // この画面の保存では広告項目を送らず、サーバー側で現在の値を保持する。
   const [couponIssuePrice, setCouponIssuePrice] = useState('');
   const [pushPrice, setPushPrice] = useState('');
   const [shopMonthlyPrice, setShopMonthlyPrice] = useState('');
@@ -286,14 +282,6 @@ export default function SiteEditAdminPage() {
         typeof siteData.topPlacementPrice === 'number'
           ? String(siteData.topPlacementPrice)
           : '',
-      );
-      setAdsEnabled(siteData.adsEnabled === true);
-      setAdsOptionEnabled(siteData.adsOptionEnabled === true);
-      setAdsSlots(
-        typeof siteData.adsSlots === 'number' ? String(siteData.adsSlots) : '5',
-      );
-      setAdsPrice(
-        typeof siteData.adsPrice === 'number' ? String(siteData.adsPrice) : '',
       );
       setCouponIssuePrice(
         typeof siteData.couponIssuePrice === 'number'
@@ -456,7 +444,6 @@ export default function SiteEditAdminPage() {
     setSaveMessage('');
     try {
       const priceText = topPlacementPrice.trim();
-      const adsPriceText = adsPrice.trim();
       const couponIssuePriceText = couponIssuePrice.trim();
       const pushPriceText = pushPrice.trim();
       const shopMonthlyPriceText = shopMonthlyPrice.trim();
@@ -473,9 +460,6 @@ export default function SiteEditAdminPage() {
           topBlocks,
           topPlacementEnabled,
           topPlacementPrice: priceText === '' ? null : Number(priceText),
-          adsEnabled,
-          adsSlots: adsSlots.trim() === '' ? null : Number(adsSlots),
-          adsPrice: adsPriceText === '' ? null : Number(adsPriceText),
           couponIssuePrice:
             couponIssuePriceText === '' ? null : Number(couponIssuePriceText),
           pushPrice: pushPriceText === '' ? null : Number(pushPriceText),
@@ -511,14 +495,6 @@ export default function SiteEditAdminPage() {
         typeof data.topPlacementPrice === 'number'
           ? String(data.topPlacementPrice)
           : '',
-      );
-      setAdsEnabled(data.adsEnabled === true);
-      setAdsOptionEnabled(data.adsOptionEnabled === true);
-      setAdsSlots(
-        typeof data.adsSlots === 'number' ? String(data.adsSlots) : '5',
-      );
-      setAdsPrice(
-        typeof data.adsPrice === 'number' ? String(data.adsPrice) : '',
       );
       setCouponIssuePrice(
         typeof data.couponIssuePrice === 'number'
@@ -1023,69 +999,6 @@ export default function SiteEditAdminPage() {
             <p style={noteTextStyle}>{adminText(locale, 'siteFreePriceNote')}</p>
           )}
           <p style={noteTextStyle}>{adminText(locale, 'siteTopPlacementCancelNote')}</p>
-        </div>
-      </section>
-
-      <section style={{ marginTop: 32 }}>
-        <h2 style={sectionTitleStyle}>{adminText(locale, 'siteAdsTitle')}</h2>
-        <p style={noteTextStyle}>{adminText(locale, 'siteAdsNote')}</p>
-        {!adsOptionEnabled && (
-          <p style={{ ...noteTextStyle, color: '#b91c1c', fontWeight: 700 }}>
-            {adminText(locale, 'siteAdsOptionRequiredNote')}
-          </p>
-        )}
-        <div style={{ ...cardStyle, marginTop: 12, padding: 24 }}>
-          <label
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 8,
-              fontSize: 14,
-              fontWeight: 600,
-              cursor: 'pointer',
-            }}
-          >
-            <input
-              type="checkbox"
-              checked={adsEnabled}
-              onChange={(e) => setAdsEnabled(e.target.checked)}
-              disabled={!adsOptionEnabled && !adsEnabled}
-              style={{ width: 18, height: 18 }}
-            />
-            {adminText(locale, 'siteAdsEnabledLabel')}
-          </label>
-          <label style={{ ...labelStyle, marginTop: 16, marginBottom: 0 }}>
-            {adminText(locale, 'siteAdsSlotsLabel')}
-            <input
-              style={inputStyle}
-              type="number"
-              min={1}
-              max={50}
-              step={1}
-              inputMode="numeric"
-              placeholder="5"
-              value={adsSlots}
-              onChange={(e) => setAdsSlots(e.target.value)}
-            />
-          </label>
-          <label style={{ ...labelStyle, marginTop: 16, marginBottom: 0 }}>
-            {adminText(locale, 'siteAdsPriceLabel')}
-            <input
-              style={inputStyle}
-              type="number"
-              min={0}
-              max={1000000}
-              step={100}
-              inputMode="numeric"
-              placeholder="3000"
-              value={adsPrice}
-              onChange={(e) => setAdsPrice(e.target.value)}
-            />
-          </label>
-          {adsPrice.trim() === '0' && (
-            <p style={noteTextStyle}>{adminText(locale, 'siteFreePriceNote')}</p>
-          )}
-          <p style={noteTextStyle}>{adminText(locale, 'siteAdsCancelNote')}</p>
         </div>
       </section>
 

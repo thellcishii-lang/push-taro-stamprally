@@ -409,4 +409,28 @@ describe('PUT /api/events/[eventId]/site-settings', () => {
       expect.objectContaining({ adsEnabled: true }),
     );
   });
+
+  it('広告項目を省略したら現在の広告設定を保持する', async () => {
+    mocks.requireEventOwner.mockResolvedValue({
+      uid: 'owner-1',
+      event: { ...EVENT, adsEnabled: true, adsSlots: 7, adsPrice: 3000 },
+    });
+    const response = await callPut({
+      siteDescription: '紹介文を更新',
+      heroImageUrl: null,
+      siteIconUrl: null,
+      siteNotes: [],
+      topPlacementEnabled: false,
+      topPlacementPrice: null,
+    });
+    expect(response.status).toBe(200);
+    expect(mocks.updateEvent).toHaveBeenCalledWith(
+      EVENT_ID,
+      expect.objectContaining({
+        adsEnabled: true,
+        adsSlots: 7,
+        adsPrice: 3000,
+      }),
+    );
+  });
 });

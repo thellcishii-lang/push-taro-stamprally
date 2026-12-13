@@ -19,7 +19,7 @@ export async function POST(
   if ('error' in guard) return guard.error;
   const { event, exhibitor } = guard;
 
-  // 解約は、店舗課金オプションが後から OFF になっていても実行できる
+  // 解約は、課金オプションが後から OFF になっていても実行できる
   // ようにする（契約の解決にオプション状態は見ない）。
   const organizer = await findOrganizerByOwnerUid(event.ownerUid);
   if (!organizer) {

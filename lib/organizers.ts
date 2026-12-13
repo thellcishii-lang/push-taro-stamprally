@@ -46,7 +46,7 @@ export interface Organizer {
   /** 代理店コード（保持のみ。集計は本家側） */
   agencyCode: string | null;
   /**
-   * 店舗課金オプション（別料金）が有効かどうか。既定は無効（false）。
+   * 課金オプション（別料金）が有効かどうか。既定は無効（false）。
    * 有効な契約でのみ、店舗課金の画面・API・掲載停止ロジックが動く。
    * 設定はプロビジョニング（本家接続）または運営側の変更で行う。
    * 旧レコード（フィールド自体が無い）は false 扱い。
@@ -297,7 +297,7 @@ export interface ProvisioningProfilePatch {
   tempSubscriberCapUntil?: string | null;
   /** 一時上げ後に戻る購読者枠。null は明示的なクリア */
   restoredSubscriberCap?: number | null;
-  /** 店舗課金オプションの ON/OFF。送られた場合だけ反映する */
+  /** 課金オプションの ON/OFF。送られた場合だけ反映する */
   billingOptionEnabled?: boolean;
   /** 広告オプションの ON/OFF。送られた場合だけ反映する */
   adsOptionEnabled?: boolean;

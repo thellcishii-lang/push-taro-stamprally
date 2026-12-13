@@ -8,20 +8,34 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   requireEventOwner: vi.fn(),
   deleteEventCompletely: vi.fn(),
+  getUidFromRequest: vi.fn(),
+  passwordChangeBlock: vi.fn(),
+  getEvent: vi.fn(),
+  updateEvent: vi.fn(),
+  resolveAdsOptionEnabled: vi.fn(),
 }));
 
 vi.mock('@/lib/event-auth', () => ({
-  getUidFromRequest: vi.fn(),
-  passwordChangeBlock: vi.fn(),
+  getUidFromRequest: mocks.getUidFromRequest,
+  passwordChangeBlock: mocks.passwordChangeBlock,
   requireEventOwner: mocks.requireEventOwner,
 }));
 vi.mock('@/lib/event-store', () => ({
-  getEvent: vi.fn(),
-  updateEvent: vi.fn(),
+  getEvent: mocks.getEvent,
+  updateEvent: mocks.updateEvent,
   deleteEventCompletely: mocks.deleteEventCompletely,
 }));
+vi.mock('@/lib/event-ads', () => ({
+  isAdsActionAllowed: (
+    action: string,
+    input: { adsOptionEnabled: boolean; adsEnabled: boolean },
+  ) =>
+    input.adsOptionEnabled &&
+    (action === 'enable-setting' || input.adsEnabled),
+  resolveAdsOptionEnabled: mocks.resolveAdsOptionEnabled,
+}));
 
-import { DELETE } from './route';
+import { DELETE, PATCH } from './route';
 
 const EVENT_ID = 'event-1';
 
@@ -41,6 +55,74 @@ function guardWith(status: string) {
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.deleteEventCompletely.mockResolvedValue(undefined);
+  mocks.getUidFromRequest.mockResolvedValue('owner-1');
+  mocks.passwordChangeBlock.mockResolvedValue(null);
+  mocks.updateEvent.mockResolvedValue(undefined);
+  mocks.resolveAdsOptionEnabled.mockResolvedValue(true);
+});
+
+describe('PATCH /api/events/[eventId]（広告設定）', () => {
+  function patchRequest(body: Record<string, unknown>) {
+    return new Request(`http://localhost/api/events/${EVENT_ID}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    });
+  }
+
+  function eventWithAds(adsEnabled: boolean, adsPrice: number | null) {
+    return {
+      id: EVENT_ID,
+      ownerUid: 'owner-1',
+      status: 'live',
+      finalizedAt: null,
+      adsEnabled,
+      adsSlots: 5,
+      adsPrice,
+    };
+  }
+
+  it('広告設定を部分更新できる', async () => {
+    mocks.getEvent.mockResolvedValue(eventWithAds(false, null));
+    const response = await PATCH(
+      patchRequest({ adsEnabled: true, adsSlots: 3, adsPrice: 3000 }),
+      { params: Promise.resolve({ eventId: EVENT_ID }) },
+    );
+    expect(response.status).toBe(200);
+    expect(mocks.updateEvent).toHaveBeenCalledWith(EVENT_ID, {
+      adsEnabled: true,
+      adsSlots: 3,
+      adsPrice: 3000,
+    });
+  });
+
+  it('料金なしでは広告を有効にできない', async () => {
+    mocks.getEvent.mockResolvedValue(eventWithAds(false, null));
+    const response = await PATCH(patchRequest({ adsEnabled: true }), {
+      params: Promise.resolve({ eventId: EVENT_ID }),
+    });
+    expect(response.status).toBe(400);
+    expect(mocks.updateEvent).not.toHaveBeenCalled();
+  });
+
+  it('広告オプション未契約では新たに有効にできない', async () => {
+    mocks.getEvent.mockResolvedValue(eventWithAds(false, 3000));
+    mocks.resolveAdsOptionEnabled.mockResolvedValue(false);
+    const response = await PATCH(patchRequest({ adsEnabled: true }), {
+      params: Promise.resolve({ eventId: EVENT_ID }),
+    });
+    expect(response.status).toBe(403);
+    expect(mocks.updateEvent).not.toHaveBeenCalled();
+  });
+
+  it('既に有効なら料金だけの変更はオプション状態に依らない', async () => {
+    mocks.getEvent.mockResolvedValue(eventWithAds(true, 3000));
+    mocks.resolveAdsOptionEnabled.mockResolvedValue(false);
+    const response = await PATCH(patchRequest({ adsPrice: 5000 }), {
+      params: Promise.resolve({ eventId: EVENT_ID }),
+    });
+    expect(response.status).toBe(200);
+    expect(mocks.updateEvent).toHaveBeenCalledWith(EVENT_ID, { adsPrice: 5000 });
+  });
 });
 
 describe('DELETE /api/events/[eventId]', () => {

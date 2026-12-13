@@ -163,7 +163,7 @@ export function isValidExhibitorEmail(email: string): boolean {
 return email.length > 0 && email.length <= 254 && EMAIL_PATTERN.test(email);
 }
 
-// ─── 登録時の住所（店舗課金オプション） ───
+// ─── 登録時の住所（課金オプション） ───
 
 /** 登録住所の上限文字数（公開プロフィールの住所と同じ上限）。 */
 export const REGISTRATION_ADDRESS_MAX_LENGTH = 120;
@@ -174,7 +174,7 @@ export type ParseRegistrationAddressResult =
 
 /**
 * 登録住所の入力検証（純粋関数）。
-* 店舗課金オプションが有効な契約では必須（required=true）。無効な契約では
+* 課金オプションが有効な契約では必須（required=true）。無効な契約では
 * 任意で、未入力なら空文字を返す。値は trim して返す。
 * ここで検証した住所は参加店ドキュメントのトップレベル `address` に
 * 管理用として保存し、公開プロフィール（profile.address）とは混ぜない。
