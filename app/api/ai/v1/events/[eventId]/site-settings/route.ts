@@ -7,9 +7,13 @@
 // SEO 設定（seo: タイトル・説明文・キーワード）。
 // 広告・トップ掲載・各種料金などの課金まわりは扱わない。
 // 省略した項目は現在値を維持する（部分更新で他の表示が消えないように）。
+// 参加者トップの表示名（bandDisplayName）もこのルートで読み書きする
+// （帯に出る名前。省略で現在値を維持し、null を送ると未設定＝
+// ラリー名表示に戻る）。
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/firebase-admin';
 import { requireAiEditKey } from '@/lib/event-auth';
+import { normalizeBandDisplayName } from '@/lib/event';
 import { updateEvent, type UpdateEventInput } from '@/lib/event-store';
 import {
   normalizeGourmetDefinition,
@@ -47,6 +51,8 @@ export async function GET(
   if ('error' in guard) return guard.error;
   return NextResponse.json({
     siteSettings: pickAiSiteSettings(guard.event),
+    // 参加者トップの表示名（null = 未設定で、帯にはラリー名が出る）
+    bandDisplayName: guard.event.bandDisplayName,
     seo: pickAiSiteSeo(guard.event),
   });
 }
@@ -169,13 +175,39 @@ export async function PUT(
     };
   }
 
+  // 表示名は省略で現在値を維持する（表示名を知らない AI が
+  // サイト設定の更新で消してしまわないため）。
+  let bandDisplayName: string | null = guard.event.bandDisplayName;
+  if (body.bandDisplayName !== undefined) {
+    try {
+      bandDisplayName = normalizeBandDisplayName(body.bandDisplayName);
+    } catch (error) {
+      return NextResponse.json(
+        {
+          error:
+            error instanceof Error
+              ? error.message
+              : '入力内容が不正です。内容を直して再送してください。',
+        },
+        { status: 400 },
+      );
+    }
+  }
+
   const changes = [
     ...summarizeSiteSettingsDiff(current, next),
     ...summarizeSiteSeoDiff(currentSeo, nextSeo),
   ];
+  if (guard.event.bandDisplayName !== bandDisplayName) {
+    changes.push(
+      bandDisplayName
+        ? `参加者トップの表示名を「${bandDisplayName}」に変更しました`
+        : '参加者トップの表示名を未設定（ラリー名表示）に戻しました',
+    );
+  }
 
   try {
-    await updateEvent(eventId, { ...next, ...seoPatch });
+    await updateEvent(eventId, { ...next, ...seoPatch, bandDisplayName });
   } catch (error) {
     console.error('[ai/site-settings] 保存に失敗:', error);
     return NextResponse.json(
@@ -195,5 +227,5 @@ export async function PUT(
     target: 'site-settings',
     summary,
   });
-  return NextResponse.json({ siteSettings: next, seo: nextSeo, summary });
+  return NextResponse.json({ siteSettings: next, bandDisplayName, seo: nextSeo, summary });
 }

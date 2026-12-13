@@ -32,6 +32,11 @@ import {
   normalizeStampMilestones,
   normalizeStampRewardType,
   normalizeAdsApplicationEnabled,
+  normalizeAppIconUrl,
+  normalizeBandDisplayName,
+  parseAppIconUrl,
+  parseBandDisplayName,
+  resolveBandDisplayName,
   parseAdsApplicationEnabled,
   parseAdsPrice,
   parseAdsSlots,
@@ -495,6 +500,58 @@ describe('ログインボーナス設定（loginBonusEnabled / loginBonusDays）
     expect(parseLoginBonusDays('10')).toBe(7);
   });
 
+});
+
+
+describe('参加者画面設定（bandDisplayName / appIconUrl）', () => {
+  it('表示名: 未設定・空・項目なしは null（ラリー名表示）に倒す', () => {
+    expect(parseBandDisplayName(undefined)).toBeNull();
+    expect(parseBandDisplayName(null)).toBeNull();
+    expect(parseBandDisplayName('')).toBeNull();
+    expect(parseBandDisplayName('   ')).toBeNull();
+    expect(parseBandDisplayName(123)).toBeNull();
+  });
+
+  it('表示名: 改行は空白に寄せて1行にする', () => {
+    expect(parseBandDisplayName('飯能\nカレー')).toBe('飯能 カレー');
+    expect(normalizeBandDisplayName(' 飯能\r\nカレー ')).toBe('飯能 カレー');
+  });
+
+  it('表示名: 60文字を超える保存値は null、入力は throw', () => {
+    const long = 'あ'.repeat(61);
+    expect(parseBandDisplayName(long)).toBeNull();
+    expect(() => normalizeBandDisplayName(long)).toThrow();
+    expect(normalizeBandDisplayName('あ'.repeat(60))).toBe('あ'.repeat(60));
+  });
+
+  it('表示名: 文字列以外は throw、未指定・null・空は null', () => {
+    expect(() => normalizeBandDisplayName(123)).toThrow();
+    expect(normalizeBandDisplayName(undefined)).toBeNull();
+    expect(normalizeBandDisplayName(null)).toBeNull();
+    expect(normalizeBandDisplayName('')).toBeNull();
+  });
+
+  it('帯の名前: 表示名があればそれ、無ければラリー名（帯は消えない）', () => {
+    expect(resolveBandDisplayName('飯能カレーラリー', '飯能')).toBe(
+      '飯能カレーラリー',
+    );
+    expect(resolveBandDisplayName(null, '飯能')).toBe('飯能');
+    expect(resolveBandDisplayName(undefined, '飯能')).toBe('飯能');
+    expect(resolveBandDisplayName('  ', '飯能')).toBe('飯能');
+  });
+
+  it('アイコンURL: https のみ受け付け、不正な保存値は null に倒す', () => {
+    const url = 'https://storage.googleapis.com/b/events/e1/site-images/a.png';
+    expect(parseAppIconUrl(url)).toBe(url);
+    expect(normalizeAppIconUrl(url)).toBe(url);
+    expect(parseAppIconUrl('http://example.com/a.png')).toBeNull();
+    expect(parseAppIconUrl('')).toBeNull();
+    expect(parseAppIconUrl(undefined)).toBeNull();
+    expect(() => normalizeAppIconUrl('http://example.com/a.png')).toThrow();
+    expect(() => normalizeAppIconUrl(123)).toThrow();
+    expect(normalizeAppIconUrl(null)).toBeNull();
+    expect(normalizeAppIconUrl('')).toBeNull();
+  });
 });
 
 describe('広告設定（adsEnabled / adsSlots / adsPrice）', () => {

@@ -1,9 +1,11 @@
 // app/api/events/[eventId]/site-image/route.ts
 // 特設サイトの画像アップロード（主催者本人だけ）。
 // フォーム項目 kind で用途を受ける: 'hero'（ヒーロー画像、既定）/
-// 'icon'（ヘッダー用アイコン）。保存先・検証は共通で、どちらの URL も
-// site-settings の PUT で保存する（アップロードしただけでは表示は
-// 変わらない。ヒーロー画像と同じ作法）。
+// 'icon'（ヘッダー用アイコン）/ 'app-icon'（ホーム画面アイコン。
+// URL はイベント更新 API で appIconUrl に保存する）。保存先・検証は
+// 共通で、どの URL も site-settings の PUT かイベント更新 API で
+// 保存する（アップロードしただけでは表示は変わらない。ヒーロー
+// 画像と同じ作法）。
 // 店舗写真・レビュー写真と同じ方式: Admin SDK で Storage に保存し、
 // 表示用 URL を返す。
 // 保存先: events/{eventId}/site-images/{uuid}.{ext}
@@ -44,7 +46,7 @@ export async function POST(
   // 呼び出し側がどちらの画像として扱うかを明示できるように受ける。
   const kindRaw = formData.get('kind');
   const kind = kindRaw === null || kindRaw === '' ? 'hero' : kindRaw;
-  if (kind !== 'hero' && kind !== 'icon') {
+  if (kind !== 'hero' && kind !== 'icon' && kind !== 'app-icon') {
     return NextResponse.json(
       { error: 'kind の形式が不正です' },
       { status: 400 },

@@ -46,6 +46,12 @@ export async function GET(
       reviewCategories: event.reviewCategories,
       // 主催者リンク（最大3件、タイトル付きで来場者画面に表示する）
       links: event.links,
+      // 参加者トップの表示名（未設定は null で、参加者画面は
+      // ラリー名に倒す。帯が空になることはない）
+      bandDisplayName: event.bandDisplayName,
+      // ホーム画面アイコンの画像URL（未設定は null で既定アイコン。
+      // 参加者画面の apple-touch-icon 差し替えに使う）
+      appIconUrl: event.appIconUrl,
       // 特設サイト（本家）の表示内容。読み取り時に正規化済みの値を返す
       // （未設定のプロジェクトでは '' / null / [] になる）
       siteDescription: event.siteDescription,
