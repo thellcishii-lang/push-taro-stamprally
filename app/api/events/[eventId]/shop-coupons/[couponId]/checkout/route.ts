@@ -58,6 +58,7 @@ export async function POST(
       contractId: availability.organizer.contractId,
       eventId,
       exhibitorId: exhibitor.id,
+      exhibitorName: exhibitor.name,
       kind: COUPON_ISSUE_KIND,
       targetId: coupon.id,
       amount: coupon.feeAmount,

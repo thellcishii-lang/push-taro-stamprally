@@ -2,9 +2,13 @@
 
 // app/event-admin/[eventId]/billing/page.tsx
 // Push-taro.スタンプラリー 主催者向けの店舗課金画面（別料金オプション）。
-// - Stripe 設定: 主催者自身の Stripe の APIキーと Webhook シークレットを
-//   保存する。入力欄は常に空で出し、保存済みかどうかだけを表示する
-//   （キーの値はこの画面にも API レスポンスにも出ない）。
+// - Stripe 接続（主経路）: 「Stripeを接続する」から Stripe の画面で
+//   本人確認と入金口座の登録をする。接続後は金額を入れて発行する
+//   だけで決済画面が作られ、支払われると自動で支払い済みになる。
+// - Stripe 設定（接続を使わない場合）: 主催者自身の Stripe の APIキーと
+//   Webhook シークレットを保存する。入力欄は常に空で出し、保存済みか
+//   どうかだけを表示する（キーの値はこの画面にも API レスポンスにも
+//   出ない）。
 // - 参加店ごとの課金: 店ごとに月額を設定して支払いリンク（Stripe
 //   Checkout の URL）を発行し、主催者がコピーして店に渡す。
 //   状態（支払い済み／未払い／掲載停止中）と収支サマリは、Webhook で
@@ -106,6 +110,14 @@ interface StripeSettingsState {
   secretKeyConfigured: boolean;
   webhookSecretConfigured: boolean;
   webhookUrl: string;
+}
+
+interface StripeConnectState {
+  available: boolean;
+  connected: boolean;
+  readyToProcessPayments: boolean;
+  onboardingComplete: boolean;
+  requirementsStatus: string | null;
 }
 
 const containerStyle: React.CSSProperties = {
@@ -234,6 +246,9 @@ export default function EventBillingAdminPage() {
   const [webhookSecretInput, setWebhookSecretInput] = useState('');
   const [settingsSaving, setSettingsSaving] = useState(false);
   const [settingsMessage, setSettingsMessage] = useState('');
+  const [connect, setConnect] = useState<StripeConnectState | null>(null);
+  const [connectBusy, setConnectBusy] = useState(false);
+  const [connectMessage, setConnectMessage] = useState('');
 
   const [exhibitors, setExhibitors] = useState<
     Array<{
@@ -355,9 +370,23 @@ export default function EventBillingAdminPage() {
     }
   }, [user, eventId, callApi]);
 
+  const loadConnect = useCallback(async () => {
+    if (!user) return;
+    try {
+      const data = await callApi('/api/billing/connect');
+      setConnect(data as StripeConnectState);
+    } catch {
+      // 接続状態が読めなくても従来経路の表示は止めない
+    }
+  }, [user, callApi]);
+
   useEffect(() => {
     if (user) void loadSettings();
   }, [user, loadSettings]);
+
+  useEffect(() => {
+    if (user && optionOff === false) void loadConnect();
+  }, [user, optionOff, loadConnect]);
 
   useEffect(() => {
     if (user && optionOff === false) {
@@ -404,6 +433,28 @@ export default function EventBillingAdminPage() {
       );
     } finally {
       setSettingsSaving(false);
+    }
+  };
+
+  const handleConnect = async () => {
+    setConnectBusy(true);
+    setConnectMessage('');
+    try {
+      const data = await callApi('/api/billing/connect', {
+        method: 'POST',
+        body: JSON.stringify({ eventId }),
+      });
+      if (typeof data.url === 'string' && data.url) {
+        window.location.href = data.url;
+        return;
+      }
+      setConnect(data as StripeConnectState);
+    } catch (e) {
+      setConnectMessage(
+        e instanceof Error ? e.message : adminText(locale, 'billingConnectFailed'),
+      );
+    } finally {
+      setConnectBusy(false);
     }
   };
 
@@ -694,6 +745,58 @@ export default function EventBillingAdminPage() {
 
       {optionOff === false && (
         <>
+          {connect?.available && (
+            <section style={{ marginTop: 22 }}>
+              <h2 style={sectionTitleStyle}>{adminText(locale, 'billingConnectTitle')}</h2>
+              <p style={{ fontSize: 12.5, color: '#64748b', marginTop: 5, lineHeight: 1.7 }}>
+                {adminText(locale, 'billingConnectNote')}
+              </p>
+              <div style={{ ...cardStyle, marginTop: 12, padding: 24 }}>
+                <span
+                  style={{
+                    fontSize: 12,
+                    fontWeight: 700,
+                    padding: '3px 10px',
+                    borderRadius: 999,
+                    color: connect.readyToProcessPayments
+                      ? '#15803d'
+                      : connect.connected
+                        ? '#b45309'
+                        : '#475569',
+                    backgroundColor: connect.readyToProcessPayments
+                      ? '#dcfce7'
+                      : connect.connected
+                        ? '#fef3c7'
+                        : '#f1f5f9',
+                  }}
+                >
+                  {connect.readyToProcessPayments
+                    ? adminText(locale, 'billingConnectReady')
+                    : connect.connected
+                      ? adminText(locale, 'billingConnectPending')
+                      : adminText(locale, 'billingConnectNotConnected')}
+                </span>
+                {!connect.readyToProcessPayments && (
+                  <div style={{ marginTop: 14 }}>
+                    <button
+                      onClick={() => void handleConnect()}
+                      disabled={connectBusy}
+                      style={primaryButtonStyle}
+                    >
+                      <span style={adminButtonContentStyle}>
+                        {connectBusy && <ButtonSpinner />}
+                        {connect.connected
+                          ? adminText(locale, 'billingConnectContinueButton')
+                          : adminText(locale, 'billingConnectButton')}
+                      </span>
+                    </button>
+                  </div>
+                )}
+                {connectMessage && <p style={adminFeedbackStyle}>{connectMessage}</p>}
+              </div>
+            </section>
+          )}
+
           <section style={{ marginTop: 22 }}>
             <h2 style={sectionTitleStyle}>{adminText(locale, 'billingStripeTitle')}</h2>
             <p style={{ fontSize: 12.5, color: '#64748b', marginTop: 5, lineHeight: 1.7 }}>

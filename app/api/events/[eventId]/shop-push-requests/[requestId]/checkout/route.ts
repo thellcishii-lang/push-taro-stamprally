@@ -55,6 +55,7 @@ export async function POST(
       contractId: availability.organizer.contractId,
       eventId,
       exhibitorId: exhibitor.id,
+      exhibitorName: exhibitor.name,
       kind: PUSH_SEND_KIND,
       targetId: pushRequest.id,
       amount: pushRequest.feeAmount,

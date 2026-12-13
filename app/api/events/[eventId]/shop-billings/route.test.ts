@@ -13,6 +13,9 @@ const mocks = vi.hoisted(() => ({
   listShopBillings: vi.fn(),
   listBillingPayments: vi.fn(),
   summarizePaymentsByMonth: vi.fn(),
+  listAdPlacements: vi.fn(),
+  listPendingApplications: vi.fn(),
+  reconcileEventPayments: vi.fn(),
 }));
 
 vi.mock('@/lib/firebase-admin', () => ({ db: { __db: true } }));
@@ -31,6 +34,15 @@ vi.mock('@/lib/event-billing', () => ({
   listShopBillings: mocks.listShopBillings,
   listBillingPayments: mocks.listBillingPayments,
   summarizePaymentsByMonth: mocks.summarizePaymentsByMonth,
+}));
+vi.mock('@/lib/event-ads', () => ({
+  listAdPlacements: mocks.listAdPlacements,
+}));
+vi.mock('@/lib/event-apply', () => ({
+  listPendingApplications: mocks.listPendingApplications,
+}));
+vi.mock('@/lib/stripe-reconcile', () => ({
+  reconcileEventPayments: mocks.reconcileEventPayments,
 }));
 
 import { GET } from './route';
@@ -97,6 +109,9 @@ beforeEach(() => {
       feeAmount: null,
     },
   ]);
+  mocks.listAdPlacements.mockResolvedValue([]);
+  mocks.listPendingApplications.mockResolvedValue([]);
+  mocks.reconcileEventPayments.mockResolvedValue({ checked: 0, flipped: 0 });
   mocks.listPushRequestsForAdmin.mockResolvedValue([
     { id: 'push-1', exhibitorId: 'shop-1', title: 'プッシュ1', status: 'unpaid', feeAmount: 1000 },
     { id: 'push-2', exhibitorId: 'shop-1', title: 'プッシュ2', status: 'pending', feeAmount: 1000 },

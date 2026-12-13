@@ -1,16 +1,24 @@
 // app/api/events/[eventId]/ads/route.ts
 // 管理画面（広告管理）用: 広告を持つ店の一覧。プロジェクト所有者だけ。
 // 申請中の店が先に並ぶ（lib/event-ads.ts の listAdsForAdmin）。
+// 一覧を返す前に未入金分の Stripe 突き合わせを行う
+// （lib/stripe-reconcile.ts。Webhook が届かなかった支払いを反映する）。
 import { NextResponse } from 'next/server';
 import { requireEventOwner } from '@/lib/event-auth';
 import { db } from '@/lib/firebase-admin';
 import {
+  listAdPlacements,
   listAdvertisersForAdmin,
   listAdsForAdmin,
   resolveAdAvailability,
   resolveAdsOptionEnabled,
 } from '@/lib/event-ads';
-import { listAdApplicationsForAdmin } from '@/lib/event-apply';
+import {
+  listAdApplicationsForAdmin,
+  listPendingApplications,
+} from '@/lib/event-apply';
+import { listShopBillings } from '@/lib/event-billing';
+import { reconcileEventPayments } from '@/lib/stripe-reconcile';
 import { findOrganizerByOwnerUid } from '@/lib/organizers';
 
 export const dynamic = 'force-dynamic';
@@ -23,14 +31,27 @@ export async function GET(
   const guard = await requireEventOwner(request, eventId);
   if ('error' in guard) return guard.error;
 
-  const [ads, advertisers, applications, adsOptionEnabled, availability, organizer] =
+  const organizer = await findOrganizerByOwnerUid(guard.event.ownerUid);
+  if (organizer?.billingOptionEnabled) {
+    const [billings, placements, applications] = await Promise.all([
+      listShopBillings(db, eventId),
+      listAdPlacements(db, eventId),
+      listPendingApplications(db, eventId),
+    ]);
+    await reconcileEventPayments(db, organizer.contractId, {
+      billings,
+      placements,
+      applications,
+    });
+  }
+
+  const [ads, advertisers, applications, adsOptionEnabled, availability] =
     await Promise.all([
       listAdsForAdmin(db, eventId),
       listAdvertisersForAdmin(db, eventId),
       listAdApplicationsForAdmin(db, eventId),
       resolveAdsOptionEnabled(guard.event.ownerUid),
       resolveAdAvailability(db, guard.event.ownerUid),
-      findOrganizerByOwnerUid(guard.event.ownerUid),
     ]);
   return NextResponse.json({
     ads,

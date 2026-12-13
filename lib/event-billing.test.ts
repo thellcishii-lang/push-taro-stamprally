@@ -487,6 +487,7 @@ function shopBilling(overrides: Partial<ShopBilling> = {}): ShopBilling {
     exhibitorId: 'shop-1',
     stripeCustomerId: 'cus_1',
     stripeSubscriptionId: 'sub_1',
+    stripeAccountId: null,
     monthlyAmount: 3000,
     status: 'active',
     currentPeriodEnd: null,

@@ -50,9 +50,18 @@ import {
   BILLING_PAYMENTS_COLLECTION,
   createStripeClient,
   getStripeBillingSettings,
+  isBillingPaymentConfigured,
   type BillingPaymentDraft,
   type StripeWebhookEventLike,
 } from './event-billing';
+import {
+  asConnectClient,
+  cancelConnectSubscription,
+  createConnectCheckout,
+  createConnectClient,
+  getConnectState,
+  isConnectAvailable,
+} from './stripe-connect';
 
 export const AD_PLACEMENTS_COLLECTION = 'adPlacements';
 /** Checkout / サブスクリプションの metadata.kind（店舗課金・トップ掲載との区別）。 */
@@ -641,6 +650,12 @@ export interface AdPlacement {
   status: AdPlacementStatus;
   stripeCustomerId: string | null;
   stripeSubscriptionId: string | null;
+  /**
+   * Stripe Connect 経路で発行した契約の接続アカウントID。
+   * 従来経路（主催者自身のキー）では null。解約と突き合わせ
+   * （lib/stripe-reconcile.ts）の突合に使う。
+   */
+  stripeAccountId: string | null;
   /** 申込時点の月額（円）。料金変更後も既存契約はこの金額のまま */
   monthlyAmount: number;
   /** 店に渡す支払いページ（Checkout）の URL。発行時のみ */
@@ -881,6 +896,7 @@ function toAdPlacement(
     status: parseAdPlacementStatus(data.status),
     stripeCustomerId: stringOrNull(data.stripeCustomerId),
     stripeSubscriptionId: stringOrNull(data.stripeSubscriptionId),
+    stripeAccountId: stringOrNull(data.stripeAccountId),
     monthlyAmount:
       typeof data.monthlyAmount === 'number' ? data.monthlyAmount : 0,
     checkoutUrl: stringOrNull(data.checkoutUrl),
@@ -902,6 +918,15 @@ export async function getAdPlacement(
   return toAdPlacement(exhibitorId, snap.data()!);
 }
 
+/** プロジェクトの広告契約レコード全件（突き合わせ lib/stripe-reconcile.ts 用）。 */
+export async function listAdPlacements(
+  db: Firestore,
+  eventId: string,
+): Promise<AdPlacement[]> {
+  const snap = await adPlacementsRef(db, eventId).get();
+  return snap.docs.map((doc) => toAdPlacement(doc.id, doc.data()));
+}
+
 async function writeAdPlacement(
   db: Firestore,
   eventId: string,
@@ -919,10 +944,11 @@ async function writeAdPlacement(
 // ─── 購入条件の解決（トップ掲載と同じ） ───
 
 /**
- * 広告の課金レールが使える状態かどうか。課金オプションと
- * 主催者自身の Stripe を共用するため、条件はトップ掲載と同一
- * （契約者レコードがあり、オプション ON で、Stripe 設定済み）。
- * 料金 0 のプロジェクトではそもそも呼ばれない（課金不要）。
+ * 広告の課金レールが使える状態かどうか。課金オプションと決済
+ * 経路（Stripe Connect 接続済み、または主催者自身の Stripe 設定済み）
+ * を共用する。条件は契約者レコードがあり、オプション ON で、
+ * 決済を受け付けられること。料金 0 のプロジェクトではそもそも
+ * 呼ばれない（課金不要）。
  */
 export interface AdAvailability {
   available: boolean;
@@ -938,11 +964,14 @@ export async function resolveAdAvailability(
   if (!organizer || !organizer.billingOptionEnabled) {
     return { available: false, organizer: null, stripeConfigured: false };
   }
-  const settings = await getStripeBillingSettings(db, organizer.contractId);
+  const configured = await isBillingPaymentConfigured(
+    db,
+    organizer.contractId,
+  );
   return {
-    available: settings !== null,
+    available: configured,
     organizer,
-    stripeConfigured: settings !== null,
+    stripeConfigured: configured,
   };
 }
 
@@ -965,11 +994,84 @@ export type StartAdPlacementResult =
  * して Checkout セッション（subscription モード）を発行する。
  * 店舗課金・トップ掲載との区別は metadata.kind = 'ad-placement'。
  * 支払い完了後の戻り先は店舗ページ。料金は申込時点で固定される。
+ * Connect 接続済みで決済可能な契約では Connect 経路（接続アカウント
+ * 上の Direct Charge）を優先し、未接続の契約では従来経路を使う。
+ * 主催者が広告主へ渡す支払いリンク発行も同じ経路を通る。
  */
+async function startAdPlacementViaConnect(
+  db: Firestore,
+  input: StartAdPlacementInput,
+  accountId: string,
+): Promise<StartAdPlacementResult> {
+  const existing = await getAdPlacement(db, input.eventId, input.exhibitorId);
+  const metadata = {
+    kind: AD_PLACEMENT_KIND,
+    contractId: input.contractId,
+    eventId: input.eventId,
+    exhibitorId: input.exhibitorId,
+  };
+  const origin = resolveAppOrigin();
+  try {
+    const result = await createConnectCheckout(
+      asConnectClient(createConnectClient()),
+      {
+        accountId,
+        customerId:
+          existing?.stripeAccountId === accountId
+            ? existing.stripeCustomerId
+            : null,
+        customerName: input.exhibitorName,
+        amount: input.monthlyAmount,
+        billingType: 'subscription',
+        productName: 'Push-taro.スタンプラリー 特設サイト 広告掲載',
+        metadata,
+        successUrl: `${origin}/e/${input.eventId}/shop?ad=success`,
+        cancelUrl: `${origin}/e/${input.eventId}/shop?ad=canceled`,
+      },
+    );
+    const placement = await writeAdPlacement(db, input.eventId, input.exhibitorId, {
+      monthlyAmount: input.monthlyAmount,
+      stripeCustomerId: result.customerId,
+      stripeAccountId: accountId,
+      checkoutSessionId: result.sessionId,
+      checkoutUrl: result.url,
+      status:
+        existing && existing.status !== 'canceled' ? existing.status : 'unpaid',
+    });
+    return { ok: true, placement, checkoutUrl: result.url };
+  } catch (error) {
+    return {
+      ok: false,
+      status: 502,
+      error:
+        error instanceof Error
+          ? error.message
+          : '支払いページの発行に失敗しました',
+    };
+  }
+}
+
 export async function startAdPlacement(
   db: Firestore,
   input: StartAdPlacementInput,
 ): Promise<StartAdPlacementResult> {
+  if (isConnectAvailable()) {
+    const connect = await getConnectState(db, input.contractId);
+    if (connect?.readyToProcessPayments) {
+      return startAdPlacementViaConnect(db, input, connect.accountId);
+    }
+    if (connect) {
+      const settings = await getStripeBillingSettings(db, input.contractId);
+      if (!settings) {
+        return {
+          ok: false,
+          status: 400,
+          error:
+            'Stripeの接続が完了していません。課金管理の「Stripeを接続する」から本人確認と入金口座の登録を済ませてください',
+        };
+      }
+    }
+  }
   const settings = await getStripeBillingSettings(db, input.contractId);
   if (!settings) {
     return {
@@ -981,7 +1083,9 @@ export async function startAdPlacement(
   const stripe = createStripeClient(settings.secretKey);
   const existing = await getAdPlacement(db, input.eventId, input.exhibitorId);
 
-  let customerId = existing?.stripeCustomerId ?? null;
+  // Connect 経路の顧客は接続アカウント上の別物なので引き継がない。
+  let customerId =
+    existing && !existing.stripeAccountId ? existing.stripeCustomerId : null;
   if (!customerId) {
     const customer = await stripe.customers.create({
       name: input.exhibitorName,
@@ -1032,6 +1136,8 @@ export async function startAdPlacement(
   const placement = await writeAdPlacement(db, input.eventId, input.exhibitorId, {
     monthlyAmount: input.monthlyAmount,
     stripeCustomerId: customerId,
+    // 従来経路で発行し直したら Connect の紐づけは外す
+    stripeAccountId: null,
     checkoutSessionId: session.id,
     checkoutUrl: session.url,
     status:
@@ -1063,18 +1169,27 @@ export async function cancelAdPlacement(
   }
 
   if (existing.stripeSubscriptionId) {
-    const settings = await getStripeBillingSettings(db, contractId);
-    if (!settings) {
-      return {
-        ok: false,
-        status: 400,
-        error: 'Stripe設定が未完了のため、解約処理ができません',
-      };
-    }
     try {
-      await createStripeClient(settings.secretKey).subscriptions.cancel(
-        existing.stripeSubscriptionId,
-      );
+      if (existing.stripeAccountId) {
+        // Connect 経路のサブスクリプションは接続アカウント上で解約する
+        await cancelConnectSubscription(
+          asConnectClient(createConnectClient()),
+          existing.stripeAccountId,
+          existing.stripeSubscriptionId,
+        );
+      } else {
+        const settings = await getStripeBillingSettings(db, contractId);
+        if (!settings) {
+          return {
+            ok: false,
+            status: 400,
+            error: 'Stripe設定が未完了のため、解約処理ができません',
+          };
+        }
+        await createStripeClient(settings.secretKey).subscriptions.cancel(
+          existing.stripeSubscriptionId,
+        );
+      }
     } catch (error) {
       // 既に Stripe 側で解約済みの場合は成功扱いにする。
       const code = (error as { code?: string })?.code;
@@ -1188,11 +1303,26 @@ export async function applyAdWebhookEffect(
   const exhibitorId = placement.exhibitorId;
 
   if (effect.payment) {
-    const ref = db
+    // 同じ支払いの二重記録を防ぐ突合（店舗課金と同じ）: 突き合わせ
+    // （lib/stripe-reconcile.ts）が先に記録した支払いへ後着の Webhook
+    // （別のイベントID）が来ても、同じ請求書・同じ結果なら重複。
+    const paymentsRef = db
       .collection('events')
       .doc(eventId)
-      .collection(BILLING_PAYMENTS_COLLECTION)
-      .doc(event.id);
+      .collection(BILLING_PAYMENTS_COLLECTION);
+    if (effect.payment.invoiceId) {
+      const existingPayments = await paymentsRef
+        .where('stripeInvoiceId', '==', effect.payment.invoiceId)
+        .limit(5)
+        .get();
+      const alreadyRecorded = existingPayments.docs.some(
+        (doc) => doc.data().status === effect.payment!.status,
+      );
+      if (alreadyRecorded) {
+        return { applied: false, duplicate: true };
+      }
+    }
+    const ref = paymentsRef.doc(event.id);
     try {
       await ref.create({
         exhibitorId,

@@ -24,6 +24,7 @@ export function aiEditEndpoints(origin: string, eventId: string) {
     advertiserApprove: `${base}/advertisers/{exhibitorId}/approve`,
     advertiserReject: `${base}/advertisers/{exhibitorId}/reject`,
     advertiserManualPayment: `${base}/advertisers/{exhibitorId}/manual-payment`,
+    shopBillings: `${base}/shop-billings`,
   };
 }
 
@@ -66,6 +67,7 @@ export function buildAiEditGuide(origin: string): string {
 | 広告の承認（確認必須） | POST ${ep.advertiserApprove} |
 | 広告の却下（確認必須） | POST ${ep.advertiserReject} |
 | 広告の手動入金確認（確認必須） | POST ${ep.advertiserManualPayment} |
+| 店舗課金の状態確認（読み取り専用） | GET ${ep.shopBillings} |
 
 ## 編集のしかた（対象ごとの注意）
 
@@ -74,6 +76,7 @@ export function buildAiEditGuide(origin: string): string {
 - **説明ページ（site-pages）**: \`{ "title", "topImageUrl", "blocks", "published", "showTag", "sortOrder" }\`。blocks は管理画面と同じ形式（text / heading-text / image / text-image / images-row / link）です。迷ったら先に GET で既存ページの形を確認してください。\`topBlocks\`（サイト設定）も同じブロック形式です。
 - **クーポン（coupons）**: 作成には \`exhibitorId\` が必要です。現状まとめの \`exhibitors\` から、種類（kind）が \`shop\` の参加店を選んでください（スポット・協賛には作れません）。**AI編集で作成したクーポンは、主催者発行としてその場で公開（active）になります**（下の確認ルールを守ってください）。プロジェクトのクーポン投稿設定（現状まとめの \`couponSettings\`: 参加店からの投稿のオンオフと方式 \`immediate\` そのまま公開／\`approval\` 承認制／\`paid\` 課金）は参加店自身の投稿だけに効き、AI編集の作成には影響しません。参加店が発行したクーポン（\`issuedBy: "shop"\`）は、方式により承認待ち（\`approvalStatus: "pending"\`）・発行手数料の支払い待ち（\`paymentPending: true\`）・未入金（方式 \`paid\` で参加店の \`couponPaid: false\`）の状態がありえます。承認と入金確認は主催者が管理画面で行う操作で、AI編集ではできません。PUT で \`active: true\` にしても、承認待ち・支払い待ち・未入金のクーポンは公開されません（\`active: false\` の非公開化はできます）。DELETE でクーポンを削除できますが、お客さんが取得済みのクーポンは削除できません（409 が返ります。その場合は非公開化で対応してください）。取得・使用の期間も指定できます（\`claimFrom\` / \`claimUntil\` = 取得できる期間、\`useFrom\` / \`useUntil\` = 使える期間。いずれも \`YYYY-MM-DD\`、null は制限なし）。
 - **広告主（advertisers）**: 協賛（広告専用アカウント）の管理です。GET で広告主の一覧（広告の状態・支払い状態・広告主ページ・pageStyle）と広告申込の一覧、プロジェクトの広告設定が取れます。POST は \`{ "name", "email", "address"? }\` で広告主を作成し、広告主ログイン用のパスワードがメールで送られます（課金オプションが有効な契約では address が必須です）。PUT は \`name\` / \`email\`（広告主情報）、\`advertiserPage: { "description", "imageUrl", "linkUrl" }\` と \`pageStyle\`（\`basic\` ベーシック / \`lp\` LP風）、\`ad: { "title", "text", "imageUrl", "linkUrl" }\`（広告の申請）を受け付けます。広告は申請中（pending）になり、承認されるまで掲載されません。広告主ページと広告ページは別物です（広告主ページ＝協賛の紹介、広告ページ＝広告そのもの）。**承認・却下・入金確認はお金と公開に触れる操作のため、主催者の確認が必須です**: まず内容を主催者に提示して確認を取り、ボディに \`confirmed: true\` を付けて送ってください。確認が無い場合は 409 と対象内容が返ります（その内容を主催者に提示してください）。手動入金は \`{ "amount", "paidDate"（YYYY-MM-DD）, "note"?, "confirmed": true }\` です。Stripe で支払い中の広告主には記録できません（二重計上防止）。支払いリンクの発行と Stripe の設定、広告料金・申込フォームの変更は管理画面の広告管理で行います（AI編集ではできません）。広告主の削除も管理画面だけです（広告・支払いの履歴がある広告主は削除できません）。
+- **店舗課金（shop-billings）**: 参加店ごとの課金状態の確認です（読み取り専用）。**契約で課金オプションが有効な場合だけ使えます**（無効な契約では 404 が返ります）。GET で、参加店ごとの課金状態・支払い記録（直近50件）・今月と先月の入金合計が返ります。支払い状態は Stripe からの通知で自動で記録されるため、AI が支払い結果を記録する操作はありません。支払いリンクの発行と解約は管理画面の課金管理で行います（AI編集ではできません）。**Stripe の準備は主催者が管理画面で行います（AIでは扱いません）。通常は課金管理の「Stripeを接続する」から、Stripe の画面で本人確認と入金口座の登録を済ませる形です（APIキーの貼り付けは要りません）。接続済みの契約では、発行した支払いページは接続アカウント上の決済になり、支払いは主催者の名前で入金されます。接続を使わない契約では、主催者自身の Stripe キー（APIキーと Webhook シークレット）の保存が代替経路になります。その登録・変更も管理画面でのみ行います。** GET の応答には Stripe Connect の接続状態（\`stripeConnect\`）も入ります（読み取り専用）。
 - **プッシュ（push）**: POST に \`scheduledAt\`（JST の \`YYYY-MM-DDTHH:MM\`、分単位で指定可・未来の時刻）を付けると予約配信になり、時刻になると自動で送信されます。付けない場合は「下書き」として保存され、送信されません。\`couponId\` を付けるとクーポンを添付できます（クーポン一覧で id を確認してください）。**即時送信はできません。**
 
 ## 必ず守る確認ルール

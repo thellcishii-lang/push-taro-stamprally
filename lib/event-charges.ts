@@ -5,7 +5,8 @@
 // 仕組み:
 // - 手数料はプロジェクト設定（couponIssuePrice / pushPrice、1件・
 //   1回あたり）。未設定・0円は無料で、課金自体が発生しない。
-// - 有料のときは「主催者自身の Stripe」（lib/event-billing.ts）で
+// - 有料のときは決済経路（Stripe Connect 接続済みなら接続アカウント
+//   上の Direct Charge、未接続なら「主催者自身の Stripe」）で
 //   都度払い（Checkout・mode: 'payment'）にする。月額のトップ掲載・
 //   広告（サブスクリプション）とは metadata.kind で区別する:
 //   'coupon-issue'（クーポン発行）/ 'push-send'（プッシュ配信申請）。
@@ -33,6 +34,13 @@ import {
   getCoupon,
 } from './event-coupon';
 import { getPushRequest, markPushRequestPaid } from './event-push-request';
+import {
+  asConnectClient,
+  createConnectCheckout,
+  createConnectClient,
+  getConnectState,
+  isConnectAvailable,
+} from './stripe-connect';
 import { isShopPubliclyListed, parseShopProfile } from './event-shop';
 import type { EventConfig } from './event';
 
@@ -188,6 +196,8 @@ export interface StartOneTimeChargeInput {
   contractId: string;
   eventId: string;
   exhibitorId: string;
+  /** Connect 経路で顧客を作るときの店名（未指定は exhibitorId） */
+  exhibitorName?: string;
   kind: ChargeKind;
   /** 課金対象のID（クーポンID または プッシュ申請ID） */
   targetId: string;
@@ -205,7 +215,9 @@ const CHARGE_PRODUCT_NAMES: Record<ChargeKind, string> = {
 };
 
 /**
- * 都度払いの Checkout セッションを発行する（主催者自身の Stripe）。
+ * 都度払いの Checkout セッションを発行する。Connect 接続済みで
+ * 決済可能な契約では接続アカウント上の Direct Charge を優先し、
+ * 未接続の契約では主催者自身の Stripe を使う。
  * 戻り先は店舗ページ（?charge=success&session_id=...）。戻った店が
  * 照会 API を叩くことで支払いが反映される（Webhook でも冪等に反映）。
  */
@@ -213,6 +225,61 @@ export async function startOneTimeCharge(
   db: Firestore,
   input: StartOneTimeChargeInput,
 ): Promise<StartOneTimeChargeResult> {
+  const origin = resolveAppOrigin();
+  const metadata = {
+    kind: input.kind,
+    contractId: input.contractId,
+    eventId: input.eventId,
+    exhibitorId: input.exhibitorId,
+    targetId: input.targetId,
+  };
+  const successUrl = `${origin}/e/${input.eventId}/shop?charge=success&session_id={CHECKOUT_SESSION_ID}`;
+  const cancelUrl = `${origin}/e/${input.eventId}/shop?charge=canceled`;
+
+  // Connect 接続済みで決済可能な契約は Connect 経路を優先する。
+  if (isConnectAvailable()) {
+    const connect = await getConnectState(db, input.contractId);
+    if (connect?.readyToProcessPayments) {
+      try {
+        const result = await createConnectCheckout(
+          asConnectClient(createConnectClient()),
+          {
+            accountId: connect.accountId,
+            customerId: null,
+            customerName: input.exhibitorName ?? input.exhibitorId,
+            amount: input.amount,
+            billingType: 'one-time',
+            productName: CHARGE_PRODUCT_NAMES[input.kind],
+            metadata,
+            successUrl,
+            cancelUrl,
+          },
+        );
+        return { ok: true, sessionId: result.sessionId, checkoutUrl: result.url };
+      } catch (error) {
+        return {
+          ok: false,
+          status: 502,
+          error:
+            error instanceof Error
+              ? error.message
+              : '支払いページの発行に失敗しました',
+        };
+      }
+    }
+    if (connect) {
+      const settings = await getStripeBillingSettings(db, input.contractId);
+      if (!settings) {
+        return {
+          ok: false,
+          status: 400,
+          error:
+            'Stripeの接続が完了していません。主催者が課金管理の「Stripeを接続する」から本人確認と入金口座の登録を済ませるまでお待ちください',
+        };
+      }
+    }
+  }
+
   const settings = await getStripeBillingSettings(db, input.contractId);
   if (!settings) {
     return {
@@ -222,14 +289,6 @@ export async function startOneTimeCharge(
     };
   }
   const stripe = createStripeClient(settings.secretKey);
-  const origin = resolveAppOrigin();
-  const metadata = {
-    kind: input.kind,
-    contractId: input.contractId,
-    eventId: input.eventId,
-    exhibitorId: input.exhibitorId,
-    targetId: input.targetId,
-  };
   const session = await stripe.checkout.sessions.create({
     mode: 'payment',
     line_items: [
@@ -383,9 +442,12 @@ export type VerifyChargeResult =
   | { ok: false; status: number; error: string };
 
 /**
- * 店が Checkout から戻ったときの検証: 主催者の Stripe でセッションを
- * 照会し、支払い済みで、metadata の所属（プロジェクト・参加店）が
+ * 店が Checkout から戻ったときの検証: セッションを発行経路
+ * （Connect 接続アカウント／主催者自身の Stripe）で照会し、
+ * 支払い済みで、metadata の所属（プロジェクト・参加店）が
  * 呼び出し側と一致することを確認してから反映する。
+ * セッションIDだけでは経路が分からないため、使える経路を順に
+ * 試し、取得できたものを検証する（所属確認で他人の支払いは弾く）。
  * 未払い（決済を完了していない）場合は 402 で返す。
  */
 export async function verifyAndApplyCharge(
@@ -398,15 +460,36 @@ export async function verifyAndApplyCharge(
   },
 ): Promise<VerifyChargeResult> {
   const settings = await getStripeBillingSettings(db, input.contractId);
-  if (!settings) {
+  const connect =
+    isConnectAvailable()
+      ? await getConnectState(db, input.contractId)
+      : null;
+  if (!settings && !connect) {
     return { ok: false, status: 400, error: 'Stripe設定が未完了です' };
   }
-  let session: unknown;
-  try {
-    session = await createStripeClient(
-      settings.secretKey,
-    ).checkout.sessions.retrieve(input.sessionId);
-  } catch {
+  let session: unknown = null;
+  // Connect 経路で発行されたセッションは接続アカウント上で引く。
+  if (connect) {
+    try {
+      session = await createConnectClient().checkout.sessions.retrieve(
+        input.sessionId,
+        {},
+        { stripeAccount: connect.accountId },
+      );
+    } catch {
+      session = null;
+    }
+  }
+  if (session === null && settings) {
+    try {
+      session = await createStripeClient(
+        settings.secretKey,
+      ).checkout.sessions.retrieve(input.sessionId);
+    } catch {
+      session = null;
+    }
+  }
+  if (session === null) {
     return { ok: false, status: 404, error: '支払い情報が見つかりません' };
   }
   const interpreted = interpretCheckoutSession(session);

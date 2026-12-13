@@ -7,8 +7,13 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/firebase-admin';
 import { requireAiEditKey } from '@/lib/event-auth';
-import { listAdvertisersForAdmin } from '@/lib/event-ads';
-import { listAdApplicationsForAdmin } from '@/lib/event-apply';
+import { listAdPlacements, listAdvertisersForAdmin } from '@/lib/event-ads';
+import {
+  listAdApplicationsForAdmin,
+  listPendingApplications,
+} from '@/lib/event-apply';
+import { listShopBillings } from '@/lib/event-billing';
+import { reconcileEventPayments } from '@/lib/stripe-reconcile';
 import {
   ExhibitorAccessError,
   parseRegistrationAddress,
@@ -26,6 +31,20 @@ export async function GET(
   const { eventId } = await params;
   const guard = await requireAiEditKey(request, eventId);
   if ('error' in guard) return guard.error;
+  // 管理画面と同じく、未入金分の Stripe 突き合わせを先に行う。
+  const organizer = await findOrganizerByOwnerUid(guard.event.ownerUid);
+  if (organizer?.billingOptionEnabled) {
+    const [billings, placements, pendingApplications] = await Promise.all([
+      listShopBillings(db, eventId),
+      listAdPlacements(db, eventId),
+      listPendingApplications(db, eventId),
+    ]);
+    await reconcileEventPayments(db, organizer.contractId, {
+      billings,
+      placements,
+      applications: pendingApplications,
+    });
+  }
   const [advertisers, applications] = await Promise.all([
     listAdvertisersForAdmin(db, eventId),
     listAdApplicationsForAdmin(db, eventId),

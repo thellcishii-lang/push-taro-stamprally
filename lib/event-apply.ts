@@ -70,6 +70,12 @@ import {
 } from './event';
 import { sendEmail } from './mailer';
 import { findOrganizerByOwnerUid } from './organizers';
+import {
+  applicationFeePercent,
+  createConnectClient,
+  getConnectState,
+  isConnectAvailable,
+} from './stripe-connect';
 
 export const APPLICATIONS_COLLECTION = 'applications';
 /** Checkout セッションの metadata.kind（参加店の自己登録）。 */
@@ -110,6 +116,11 @@ export interface PendingApplication {
   plannedExhibitorId: string;
   checkoutSessionId: string | null;
   stripeCustomerId: string | null;
+  /**
+   * Connect 経路で発行した申込の接続アカウントID。従来経路では null。
+   * 再開・照会検証でセッションを引く経路の特定に使う。
+   */
+  stripeAccountId: string | null;
   /** 実体化で作られた参加店レコードの ID。未完了は null */
   exhibitorId: string | null;
   /** アクセスコードの招待メールを送れたかどうか */
@@ -304,14 +315,20 @@ export interface StripeCheckoutClient {
   customers: {
     create: (
       params: Record<string, unknown>,
+      options?: { stripeAccount?: string },
     ) => Promise<{ id: string }>;
   };
   checkout: {
     sessions: {
       create: (
         params: Record<string, unknown>,
+        options?: { stripeAccount?: string },
       ) => Promise<{ id: string; url: string | null }>;
-      retrieve: (id: string) => Promise<unknown>;
+      retrieve: (
+        id: string,
+        params?: Record<string, unknown>,
+        options?: { stripeAccount?: string },
+      ) => Promise<unknown>;
     };
   };
 }
@@ -324,6 +341,16 @@ export interface ApplyDeps {
   ) => Promise<AdAvailability>;
   resolveAdsOption: (ownerUid: string) => Promise<boolean>;
   stripeFactory: (secretKey: string) => StripeCheckoutClient;
+  /**
+   * Connect 接続済みで決済可能な契約の接続アカウントID。無ければ null。
+   * 発行時の経路選択（Connect 優先）に使う。
+   */
+  resolveConnectAccountId: (
+    db: Firestore,
+    contractId: string,
+  ) => Promise<string | null>;
+  /** Connect 経路のプラットフォームクライアント。 */
+  connectStripeFactory: () => StripeCheckoutClient;
   register: (input: {
     eventId: string;
     name: string;
@@ -350,6 +377,13 @@ const defaultDeps: ApplyDeps = {
   resolveAdsOption: (ownerUid) => resolveAdsOptionEnabled(ownerUid),
   stripeFactory: (secretKey) =>
     createStripeClient(secretKey) as unknown as StripeCheckoutClient,
+  resolveConnectAccountId: async (db, contractId) => {
+    if (!isConnectAvailable()) return null;
+    const state = await getConnectState(db, contractId);
+    return state?.readyToProcessPayments ? state.accountId : null;
+  },
+  connectStripeFactory: () =>
+    createConnectClient() as unknown as StripeCheckoutClient,
   register: (input) => registerExhibitor(input),
   sendMail: (args) => sendEmail(args),
   resolveOrganizerEmail: async (ownerUid) => {
@@ -360,6 +394,47 @@ const defaultDeps: ApplyDeps = {
 
 function withDeps(deps?: Partial<ApplyDeps>): ApplyDeps {
   return { ...defaultDeps, ...deps };
+}
+
+/**
+ * 申込の Checkout 発行・照会に使う Stripe クライアントを解決する。
+ * - 既存の接続アカウントID（発行時に記録したもの）があればその経路。
+ * - 無ければ、Connect 接続済みで決済可能な契約は Connect 経路を
+ *   優先し、それ以外は主催者自身のキーを使う。
+ * どちらも用意できなければ null。
+ */
+async function resolveApplyCheckoutClient(
+  db: Firestore,
+  contractId: string,
+  deps: ApplyDeps,
+  existingAccountId?: string | null,
+): Promise<{
+  client: StripeCheckoutClient;
+  stripeAccountId: string | null;
+} | null> {
+  if (existingAccountId) {
+    if (!isConnectAvailable()) return null;
+    return {
+      client: deps.connectStripeFactory(),
+      stripeAccountId: existingAccountId,
+    };
+  }
+  const connectAccountId = await deps.resolveConnectAccountId(db, contractId);
+  if (connectAccountId) {
+    return {
+      client: deps.connectStripeFactory(),
+      stripeAccountId: connectAccountId,
+    };
+  }
+  const settings = await getStripeBillingSettings(db, contractId);
+  if (!settings) return null;
+  return { client: deps.stripeFactory(settings.secretKey), stripeAccountId: null };
+}
+
+function stripeAccountOptions(stripeAccountId: string | null): {
+  stripeAccount?: string;
+} {
+  return stripeAccountId ? { stripeAccount: stripeAccountId } : {};
 }
 
 // ─── プロジェクト情報（申込に必要な最小項目） ───
@@ -425,6 +500,7 @@ function toApplication(
     plannedExhibitorId: String(data.plannedExhibitorId ?? ''),
     checkoutSessionId: stringOrNull(data.checkoutSessionId),
     stripeCustomerId: stringOrNull(data.stripeCustomerId),
+    stripeAccountId: stringOrNull(data.stripeAccountId),
     exhibitorId: stringOrNull(data.exhibitorId),
     mailSent: data.mailSent === true,
     createdAt: typeof data.createdAt === 'string' ? data.createdAt : '',
@@ -441,6 +517,31 @@ export async function getApplication(
   const snap = await applicationRef(db, eventId, applicationId).get();
   if (!snap.exists) return null;
   return toApplication(snap.id, snap.data()!);
+}
+
+/** セッションIDで申込を引く（照会検証で発行時の経路を特定するため）。 */
+async function findApplicationBySessionId(
+  db: Firestore,
+  eventId: string,
+  sessionId: string,
+): Promise<PendingApplication | null> {
+  const snap = await applicationsRef(db, eventId)
+    .where('checkoutSessionId', '==', sessionId)
+    .limit(1)
+    .get();
+  if (snap.empty) return null;
+  return toApplication(snap.docs[0].id, snap.docs[0].data());
+}
+
+/** 支払い待ちの申込全件（突き合わせ lib/stripe-reconcile.ts 用）。 */
+export async function listPendingApplications(
+  db: Firestore,
+  eventId: string,
+): Promise<PendingApplication[]> {
+  const snap = await applicationsRef(db, eventId)
+    .where('status', '==', 'pending')
+    .get();
+  return snap.docs.map((doc) => toApplication(doc.id, doc.data()));
 }
 
 /** 同じメール・種類で支払い待ちの申込があれば返す（再開用）。 */
@@ -486,6 +587,7 @@ async function createApplicationRecord(
     plannedExhibitorId: input.plannedExhibitorId,
     checkoutSessionId: null,
     stripeCustomerId: null,
+    stripeAccountId: null,
     exhibitorId: null,
     mailSent: false,
     createdAt: now,
@@ -760,12 +862,19 @@ async function resumeIfAlreadyPaid(
   deps: ApplyDeps,
 ): Promise<'paid' | 'unpaid' | 'unknown' | 'conflict'> {
   if (!app.checkoutSessionId) return 'unpaid';
-  const settings = await getStripeBillingSettings(db, organizer.contractId);
-  if (!settings) return 'unknown';
+  const resolved = await resolveApplyCheckoutClient(
+    db,
+    organizer.contractId,
+    deps,
+    app.stripeAccountId,
+  );
+  if (!resolved) return 'unknown';
   try {
-    const session = await deps
-      .stripeFactory(settings.secretKey)
-      .checkout.sessions.retrieve(app.checkoutSessionId);
+    const session = await resolved.client.checkout.sessions.retrieve(
+      app.checkoutSessionId,
+      {},
+      stripeAccountOptions(resolved.stripeAccountId),
+    );
     const interpreted = interpretApplicationCheckoutSession(session);
     if (!interpreted || interpreted.applicationId !== app.id) return 'unknown';
     if (!interpreted.paid) return 'unpaid';
@@ -920,61 +1029,80 @@ async function issueShopCheckout(
   organizer: { contractId: string },
   deps: ApplyDeps,
 ): Promise<StartApplicationResult> {
-  const settings = await getStripeBillingSettings(db, organizer.contractId);
-  if (!settings) {
+  const resolved = await resolveApplyCheckoutClient(
+    db,
+    organizer.contractId,
+    deps,
+    app.stripeAccountId,
+  );
+  if (!resolved) {
     return { ok: false, status: 404, error: SHOP_NOT_AVAILABLE_ERROR };
   }
-  const stripe = deps.stripeFactory(settings.secretKey);
+  const stripe = resolved.client;
+  const options = stripeAccountOptions(resolved.stripeAccountId);
 
-  let customerId = app.stripeCustomerId;
+  // Connect 経路の顧客は接続アカウント上の別物なので、経路が
+  // 変わったときは引き継がない。
+  let customerId =
+    app.stripeAccountId === resolved.stripeAccountId
+      ? app.stripeCustomerId
+      : null;
   if (!customerId) {
-    const customer = await stripe.customers.create({
-      name: app.name,
+    const customer = await stripe.customers.create(
+      {
+        name: app.name,
+        metadata: {
+          contractId: organizer.contractId,
+          eventId: event.id,
+          applicationId: app.id,
+          exhibitorId: app.plannedExhibitorId,
+        },
+      },
+      options,
+    );
+    customerId = customer.id;
+  }
+
+  const origin = resolveAppOrigin();
+  const feePercent = resolved.stripeAccountId ? applicationFeePercent() : 0;
+  const session = await stripe.checkout.sessions.create(
+    {
+      mode: 'subscription',
+      customer: customerId,
+      line_items: [
+        {
+          quantity: 1,
+          price_data: {
+            currency: 'jpy',
+            unit_amount: app.amount,
+            recurring: { interval: 'month' },
+            product_data: { name: 'Push-taro.スタンプラリー 参加店 月額料金' },
+          },
+        },
+      ],
+      // セッション側は申込用 kind（完了イベントの振り分け用）。
       metadata: {
+        kind: SHOP_REGISTRATION_KIND,
         contractId: organizer.contractId,
         eventId: event.id,
         applicationId: app.id,
         exhibitorId: app.plannedExhibitorId,
       },
-    });
-    customerId = customer.id;
-  }
-
-  const origin = resolveAppOrigin();
-  const session = await stripe.checkout.sessions.create({
-    mode: 'subscription',
-    customer: customerId,
-    line_items: [
-      {
-        quantity: 1,
-        price_data: {
-          currency: 'jpy',
-          unit_amount: app.amount,
-          recurring: { interval: 'month' },
-          product_data: { name: 'Push-taro.スタンプラリー 参加店 月額料金' },
+      // サブスクリプション側は店舗課金の形（kind なし）。以後の請求書・
+      // 契約イベントは既存の店舗課金 Webhook が処理する。
+      subscription_data: {
+        metadata: {
+          contractId: organizer.contractId,
+          eventId: event.id,
+          exhibitorId: app.plannedExhibitorId,
         },
+        ...(feePercent > 0 ? { application_fee_percent: feePercent } : {}),
       },
-    ],
-    // セッション側は申込用 kind（完了イベントの振り分け用）。
-    metadata: {
-      kind: SHOP_REGISTRATION_KIND,
-      contractId: organizer.contractId,
-      eventId: event.id,
-      applicationId: app.id,
-      exhibitorId: app.plannedExhibitorId,
+      success_url: `${origin}/e/${event.id}/apply?apply=success&session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url: `${origin}/e/${event.id}/apply?apply=canceled`,
     },
-    // サブスクリプション側は店舗課金の形（kind なし）。以後の請求書・
-    // 契約イベントは既存の店舗課金 Webhook が処理する。
-    subscription_data: {
-      metadata: {
-        contractId: organizer.contractId,
-        eventId: event.id,
-        exhibitorId: app.plannedExhibitorId,
-      },
-    },
-    success_url: `${origin}/e/${event.id}/apply?apply=success&session_id={CHECKOUT_SESSION_ID}`,
-    cancel_url: `${origin}/e/${event.id}/apply?apply=canceled`,
-  });
+    options,
+  );
   if (!session.url) {
     return { ok: false, status: 502, error: '支払いページの発行に失敗しました' };
   }
@@ -992,6 +1120,7 @@ async function issueShopCheckout(
     {
       monthlyAmount: app.amount,
       stripeCustomerId: customerId,
+      stripeAccountId: resolved.stripeAccountId,
       checkoutSessionId: session.id,
       checkoutUrl: session.url,
       status:
@@ -1006,6 +1135,7 @@ async function issueShopCheckout(
   await patchApplication(db, event.id, app.id, {
     checkoutSessionId: session.id,
     stripeCustomerId: customerId,
+    stripeAccountId: resolved.stripeAccountId,
   });
   return {
     ok: true,
@@ -1154,16 +1284,59 @@ async function issueAdCheckout(
   organizer: { contractId: string },
   deps: ApplyDeps,
 ): Promise<StartApplicationResult> {
-  const settings = await getStripeBillingSettings(db, organizer.contractId);
-  if (!settings) {
+  const resolved = await resolveApplyCheckoutClient(
+    db,
+    organizer.contractId,
+    deps,
+    app.stripeAccountId,
+  );
+  if (!resolved) {
     return { ok: false, status: 404, error: AD_NOT_AVAILABLE_ERROR };
   }
-  const stripe = deps.stripeFactory(settings.secretKey);
+  const stripe = resolved.client;
+  const options = stripeAccountOptions(resolved.stripeAccountId);
 
-  let customerId = app.stripeCustomerId;
+  // Connect 経路の顧客は接続アカウント上の別物なので、経路が
+  // 変わったときは引き継がない。
+  let customerId =
+    app.stripeAccountId === resolved.stripeAccountId
+      ? app.stripeCustomerId
+      : null;
   if (!customerId) {
-    const customer = await stripe.customers.create({
-      name: app.name,
+    const customer = await stripe.customers.create(
+      {
+        name: app.name,
+        metadata: {
+          kind: AD_APPLICATION_KIND,
+          contractId: organizer.contractId,
+          eventId: event.id,
+          applicationId: app.id,
+          exhibitorId: app.plannedExhibitorId,
+        },
+      },
+      options,
+    );
+    customerId = customer.id;
+  }
+
+  const origin = resolveAppOrigin();
+  const feePercent = resolved.stripeAccountId ? applicationFeePercent() : 0;
+  const session = await stripe.checkout.sessions.create(
+    {
+      mode: 'subscription',
+      customer: customerId,
+      line_items: [
+        {
+          quantity: 1,
+          price_data: {
+            currency: 'jpy',
+            unit_amount: app.amount,
+            recurring: { interval: 'month' },
+            product_data: { name: 'Push-taro.スタンプラリー 特設サイト 広告掲載' },
+          },
+        },
+      ],
+      // セッション側は申込用 kind（完了イベントの振り分け用）。
       metadata: {
         kind: AD_APPLICATION_KIND,
         contractId: organizer.contractId,
@@ -1171,46 +1344,22 @@ async function issueAdCheckout(
         applicationId: app.id,
         exhibitorId: app.plannedExhibitorId,
       },
-    });
-    customerId = customer.id;
-  }
-
-  const origin = resolveAppOrigin();
-  const session = await stripe.checkout.sessions.create({
-    mode: 'subscription',
-    customer: customerId,
-    line_items: [
-      {
-        quantity: 1,
-        price_data: {
-          currency: 'jpy',
-          unit_amount: app.amount,
-          recurring: { interval: 'month' },
-          product_data: { name: 'Push-taro.スタンプラリー 特設サイト 広告掲載' },
+      // サブスクリプション側は広告契約の形（kind = 'ad-placement'）。
+      // 以後の請求書・契約イベントは既存の広告 Webhook が処理する。
+      subscription_data: {
+        metadata: {
+          kind: 'ad-placement',
+          contractId: organizer.contractId,
+          eventId: event.id,
+          exhibitorId: app.plannedExhibitorId,
         },
+        ...(feePercent > 0 ? { application_fee_percent: feePercent } : {}),
       },
-    ],
-    // セッション側は申込用 kind（完了イベントの振り分け用）。
-    metadata: {
-      kind: AD_APPLICATION_KIND,
-      contractId: organizer.contractId,
-      eventId: event.id,
-      applicationId: app.id,
-      exhibitorId: app.plannedExhibitorId,
+      success_url: `${origin}/e/${event.id}/ad-apply?apply=success&session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url: `${origin}/e/${event.id}/ad-apply?apply=canceled`,
     },
-    // サブスクリプション側は広告契約の形（kind = 'ad-placement'）。
-    // 以後の請求書・契約イベントは既存の広告 Webhook が処理する。
-    subscription_data: {
-      metadata: {
-        kind: 'ad-placement',
-        contractId: organizer.contractId,
-        eventId: event.id,
-        exhibitorId: app.plannedExhibitorId,
-      },
-    },
-    success_url: `${origin}/e/${event.id}/ad-apply?apply=success&session_id={CHECKOUT_SESSION_ID}`,
-    cancel_url: `${origin}/e/${event.id}/ad-apply?apply=canceled`,
-  });
+    options,
+  );
   if (!session.url) {
     return { ok: false, status: 502, error: '支払いページの発行に失敗しました' };
   }
@@ -1228,6 +1377,7 @@ async function issueAdCheckout(
     {
       monthlyAmount: app.amount,
       stripeCustomerId: customerId,
+      stripeAccountId: resolved.stripeAccountId,
       checkoutSessionId: session.id,
       checkoutUrl: session.url,
       status:
@@ -1242,6 +1392,7 @@ async function issueAdCheckout(
   await patchApplication(db, event.id, app.id, {
     checkoutSessionId: session.id,
     stripeCustomerId: customerId,
+    stripeAccountId: resolved.stripeAccountId,
   });
   return {
     ok: true,
@@ -1284,18 +1435,29 @@ export async function verifyAndApplyApplication(
   if (!availability.available || !availability.organizer) {
     return { ok: false, status: 400, error: 'Stripe設定が未完了です' };
   }
-  const settings = await getStripeBillingSettings(
+  // セッションIDから申込を引ければ、発行時の経路（Connect の接続
+  // アカウントかどうか）で照会する。引けない場合は現在の経路で試す。
+  const appBySession = await findApplicationBySessionId(
+    db,
+    input.eventId,
+    input.sessionId,
+  );
+  const resolved = await resolveApplyCheckoutClient(
     db,
     availability.organizer.contractId,
+    deps,
+    appBySession?.stripeAccountId ?? null,
   );
-  if (!settings) {
+  if (!resolved) {
     return { ok: false, status: 400, error: 'Stripe設定が未完了です' };
   }
   let session: unknown;
   try {
-    session = await deps
-      .stripeFactory(settings.secretKey)
-      .checkout.sessions.retrieve(input.sessionId);
+    session = await resolved.client.checkout.sessions.retrieve(
+      input.sessionId,
+      {},
+      stripeAccountOptions(resolved.stripeAccountId),
+    );
   } catch {
     return { ok: false, status: 404, error: '支払い情報が見つかりません' };
   }
