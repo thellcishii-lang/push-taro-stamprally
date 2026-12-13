@@ -5,8 +5,9 @@
 // - 特設サイト（本家）のプロジェクトトップに表示される参加店は5件だけ。
 //   参加店は月額（プロジェクトの topPlacementPrice）を払うと、その5枠に
 //   優先表示される（表示側の選定は本家が行う。ここは課金の正を持つ）。
-// - 決済レールは課金オプションと共用: 「主催者自身の Stripe」
-//   （lib/event-billing.ts の設定・Webhook 受信口）を使い、Checkout の
+// - 決済レールは課金オプションと共用: Stripe Connect 接続済みなら
+//   接続アカウント上の Direct Charge、未接続なら「主催者自身の
+//   Stripe」（lib/event-billing.ts の設定・Webhook 受信口）を使い、Checkout の
 //   metadata.kind = 'top-placement' で店舗課金と区別する。
 // - 掲載状態は参加店ドキュメントのトップレベル項目 `topFeatured` に
 //   非正規化して持つ（billingSuspended と同じ考え方。プロフィール保存で
@@ -26,9 +27,18 @@ import {
   BILLING_PAYMENTS_COLLECTION,
   createStripeClient,
   getStripeBillingSettings,
+  isBillingPaymentConfigured,
   type BillingPaymentDraft,
   type StripeWebhookEventLike,
 } from './event-billing';
+import {
+  asConnectClient,
+  cancelConnectSubscription,
+  createConnectCheckout,
+  createConnectClient,
+  getConnectState,
+  isConnectAvailable,
+} from './stripe-connect';
 
 export const TOP_PLACEMENTS_COLLECTION = 'topPlacements';
 /** Checkout / サブスクリプションの metadata.kind（店舗課金との区別）。 */
@@ -46,6 +56,11 @@ export interface TopPlacement {
   status: TopPlacementStatus;
   stripeCustomerId: string | null;
   stripeSubscriptionId: string | null;
+  /**
+   * Stripe Connect 経路で発行した契約の接続アカウントID。
+   * 従来経路（主催者自身のキー）では null。解約の突合に使う。
+   */
+  stripeAccountId: string | null;
   /** 申込時点の月額（円）。料金変更後も既存契約はこの金額のまま */
   monthlyAmount: number;
   /** 店に渡す支払いページ（Checkout）の URL。発行時のみ */
@@ -338,6 +353,7 @@ function toTopPlacement(
     status: parseTopPlacementStatus(data.status),
     stripeCustomerId: stringOrNull(data.stripeCustomerId),
     stripeSubscriptionId: stringOrNull(data.stripeSubscriptionId),
+    stripeAccountId: stringOrNull(data.stripeAccountId),
     monthlyAmount:
       typeof data.monthlyAmount === 'number' ? data.monthlyAmount : 0,
     checkoutUrl: stringOrNull(data.checkoutUrl),
@@ -378,8 +394,9 @@ async function writeTopPlacement(
 /**
  * プロジェクトのトップ掲載が「今買える」状態かどうかと、その理由。
  * 店舗ページの表示判定と購入 API の検証で共用する。
- * 契約者レコードが無い・課金オプション OFF・Stripe 未設定の
- * いずれかなら買えない（店舗課金のレールを使うため）。
+ * 契約者レコードが無い・課金オプション OFF・決済経路
+ * （Stripe Connect 接続済み、または主催者自身の Stripe 設定済み）が
+ * 無いのいずれかなら買えない（店舗課金のレールを使うため）。
  */
 export interface TopPlacementAvailability {
   available: boolean;
@@ -395,11 +412,14 @@ export async function resolveTopPlacementAvailability(
   if (!organizer || !organizer.billingOptionEnabled) {
     return { available: false, organizer: null, stripeConfigured: false };
   }
-  const settings = await getStripeBillingSettings(db, organizer.contractId);
+  const configured = await isBillingPaymentConfigured(
+    db,
+    organizer.contractId,
+  );
   return {
-    available: settings !== null,
+    available: configured,
     organizer,
-    stripeConfigured: settings !== null,
+    stripeConfigured: configured,
   };
 }
 
@@ -420,6 +440,8 @@ export type StartTopPlacementResult =
 /**
  * トップ掲載の申込を始める: Stripe 顧客（無ければ作成）＋金額を直接
  * 指定して Checkout セッション（subscription モード）を発行する。
+ * Connect 接続済みで決済可能な契約では接続アカウント上の
+ * Direct Charge を優先し、未接続の契約では主催者自身の Stripe を使う。
  * 店舗課金との区別は metadata.kind = 'top-placement'（セッションと
  * サブスクリプションの両方に付ける）。支払い完了後の戻り先は店舗
  * ページ。料金は申込時点のプロジェクト設定で固定され、主催者が
@@ -429,6 +451,81 @@ export async function startTopPlacement(
   db: Firestore,
   input: StartTopPlacementInput,
 ): Promise<StartTopPlacementResult> {
+  const existing = await getTopPlacement(db, input.eventId, input.exhibitorId);
+  const metadata = {
+    kind: TOP_PLACEMENT_KIND,
+    contractId: input.contractId,
+    eventId: input.eventId,
+    exhibitorId: input.exhibitorId,
+  };
+  const origin = resolveAppOrigin();
+
+  // Connect 接続済みで決済可能な契約は Connect 経路を優先する。
+  if (isConnectAvailable()) {
+    const connect = await getConnectState(db, input.contractId);
+    if (connect?.readyToProcessPayments) {
+      try {
+        const result = await createConnectCheckout(
+          asConnectClient(createConnectClient()),
+          {
+            accountId: connect.accountId,
+            // 接続アカウント上の顧客は従来経路の顧客とは別物なので、
+            // 既存レコードの顧客IDが Connect 経路のもの
+            // （stripeAccountId 一致）のときだけ引き継ぐ。
+            customerId:
+              existing?.stripeAccountId === connect.accountId
+                ? existing.stripeCustomerId
+                : null,
+            customerName: input.exhibitorName,
+            amount: input.monthlyAmount,
+            billingType: 'subscription',
+            productName: 'Push-taro.スタンプラリー 特設サイト トップ掲載',
+            metadata,
+            successUrl: `${origin}/e/${input.eventId}/shop?placement=success`,
+            cancelUrl: `${origin}/e/${input.eventId}/shop?placement=canceled`,
+          },
+        );
+        const placement = await writeTopPlacement(
+          db,
+          input.eventId,
+          input.exhibitorId,
+          {
+            monthlyAmount: input.monthlyAmount,
+            stripeCustomerId: result.customerId,
+            stripeAccountId: connect.accountId,
+            checkoutSessionId: result.sessionId,
+            checkoutUrl: result.url,
+            status:
+              existing && existing.status !== 'canceled'
+                ? existing.status
+                : 'unpaid',
+          },
+        );
+        return { ok: true, placement, checkoutUrl: result.url };
+      } catch (error) {
+        return {
+          ok: false,
+          status: 502,
+          error:
+            error instanceof Error
+              ? error.message
+              : '支払いページの発行に失敗しました',
+        };
+      }
+    }
+    if (connect) {
+      const settings = await getStripeBillingSettings(db, input.contractId);
+      if (!settings) {
+        return {
+          ok: false,
+          status: 400,
+          error:
+            'Stripeの接続が完了していません。主催者が課金管理の「Stripeを接続する」から本人確認と入金口座の登録を済ませるまでお待ちください',
+        };
+      }
+    }
+  }
+
   const settings = await getStripeBillingSettings(db, input.contractId);
   if (!settings) {
     return {
@@ -438,9 +535,10 @@ export async function startTopPlacement(
     };
   }
   const stripe = createStripeClient(settings.secretKey);
-  const existing = await getTopPlacement(db, input.eventId, input.exhibitorId);
 
-  let customerId = existing?.stripeCustomerId ?? null;
+  // Connect 経路の顧客は接続アカウント上の別物なので引き継がない。
+  let customerId =
+    existing && !existing.stripeAccountId ? existing.stripeCustomerId : null;
   if (!customerId) {
     const customer = await stripe.customers.create({
       name: input.exhibitorName,
@@ -454,13 +552,6 @@ export async function startTopPlacement(
     customerId = customer.id;
   }
 
-  const metadata = {
-    kind: TOP_PLACEMENT_KIND,
-    contractId: input.contractId,
-    eventId: input.eventId,
-    exhibitorId: input.exhibitorId,
-  };
-  const origin = resolveAppOrigin();
   const session = await stripe.checkout.sessions.create({
     mode: 'subscription',
     customer: customerId,
@@ -491,6 +582,8 @@ export async function startTopPlacement(
   const placement = await writeTopPlacement(db, input.eventId, input.exhibitorId, {
     monthlyAmount: input.monthlyAmount,
     stripeCustomerId: customerId,
+    // 従来経路で発行し直したら Connect の紐づけは外す
+    stripeAccountId: null,
     checkoutSessionId: session.id,
     checkoutUrl: session.url,
     status:
@@ -522,18 +615,27 @@ export async function cancelTopPlacement(
   }
 
   if (existing.stripeSubscriptionId) {
-    const settings = await getStripeBillingSettings(db, contractId);
-    if (!settings) {
-      return {
-        ok: false,
-        status: 400,
-        error: 'Stripe設定が未完了のため、解約処理ができません',
-      };
-    }
     try {
-      await createStripeClient(settings.secretKey).subscriptions.cancel(
-        existing.stripeSubscriptionId,
-      );
+      if (existing.stripeAccountId) {
+        // Connect 経路のサブスクリプションは接続アカウント上で解約する
+        await cancelConnectSubscription(
+          asConnectClient(createConnectClient()),
+          existing.stripeAccountId,
+          existing.stripeSubscriptionId,
+        );
+      } else {
+        const settings = await getStripeBillingSettings(db, contractId);
+        if (!settings) {
+          return {
+            ok: false,
+            status: 400,
+            error: 'Stripe設定が未完了のため、解約処理ができません',
+          };
+        }
+        await createStripeClient(settings.secretKey).subscriptions.cancel(
+          existing.stripeSubscriptionId,
+        );
+      }
     } catch (error) {
       // 既に Stripe 側で解約済みの場合は成功扱いにする。
       const code = (error as { code?: string })?.code;

@@ -3,10 +3,14 @@
 //
 // 設計の柱:
 // - データ元は Firestore のみ。このモジュールが課金の正を持つ。
-// - 使うのは「主催者自身の Stripe」。主催者が自分の Stripe の
-//   APIキー（シークレットキー）と Webhook シークレットを管理画面から
-//   登録し、サーバー専用ドキュメント organizers/{contractId}/billing/stripe
-//   にだけ保持する。キーの値は UI・API レスポンスに一切出さない。
+// - 決済経路は2つ。主経路は Stripe Connect（lib/stripe-connect.ts）:
+//   主催者が「Stripeを接続する」で接続し、接続アカウント上の
+//   Direct Charge で決済する。従来経路として「主催者自身の Stripe」も
+//   残す: 主催者が自分の Stripe の APIキー（シークレットキー）と
+//   Webhook シークレットを管理画面から登録し、サーバー専用ドキュメント
+//   organizers/{contractId}/billing/stripe にだけ保持する。
+//   キーの値は UI・API レスポンスに一切出さない。
+//   Connect 接続済みで決済可能な契約では Connect 経路を優先する。
 // - Stripe の商品・価格は事前に作らない。店ごとの月額は主催者が決め、
 //   決済のたびに金額を API で指定して Checkout セッションを作る。
 // - 支払い状態は Stripe Webhook のローカル記録が正。Stripe API への
@@ -30,6 +34,14 @@ import {
 } from './event-coupon';
 import { sendEmail } from './mailer';
 import { resolveAppOrigin } from './app-origin';
+import {
+  asConnectClient,
+  cancelConnectSubscription,
+  createConnectCheckout,
+  createConnectClient,
+  getConnectState,
+  isConnectAvailable,
+} from './stripe-connect';
 
 export const SHOP_BILLINGS_COLLECTION = 'shopBillings';
 export const BILLING_PAYMENTS_COLLECTION = 'billingPayments';
@@ -50,6 +62,12 @@ export interface ShopBilling {
   exhibitorId: string;
   stripeCustomerId: string | null;
   stripeSubscriptionId: string | null;
+  /**
+   * Stripe Connect 経路で発行した課金の接続アカウントID。
+   * 従来経路（主催者自身のキー）では null。解約と突き合わせ
+   * （lib/stripe-reconcile.ts）の突合に使う。
+   */
+  stripeAccountId: string | null;
   /** 月額（円）。主催者が店ごとに設定する */
   monthlyAmount: number;
   status: ShopBillingStatus;
@@ -632,6 +650,7 @@ function toShopBilling(
     exhibitorId,
     stripeCustomerId: stringOrNull(data.stripeCustomerId),
     stripeSubscriptionId: stringOrNull(data.stripeSubscriptionId),
+    stripeAccountId: stringOrNull(data.stripeAccountId),
     monthlyAmount:
       typeof data.monthlyAmount === 'number' ? data.monthlyAmount : 0,
     status: parseShopBillingStatus(data.status),
@@ -1149,23 +1168,121 @@ export type StartShopBillingResult =
  * 支払いを完了した時点で Stripe 側に作られ、Webhook で紐づく。
  * 既存の Checkout 未完了セッションがある場合は新しいセッションを
  * 発行し直す（古い URL は失効する）。
+ * Connect 接続済みで決済可能な契約では Connect 経路（接続アカウント上
+ * の Direct Charge）を優先し、未接続の契約では従来経路を使う。
  */
+/**
+ * 決済を受け付けられる状態か（従来のキー保存済み、または Connect
+ * 接続済みで決済可能）。申込の支払い要否判定などで使う。
+ */
+export async function isBillingPaymentConfigured(
+  db: Firestore,
+  contractId: string,
+): Promise<boolean> {
+  if ((await getStripeBillingSettings(db, contractId)) !== null) return true;
+  if (!isConnectAvailable()) return false;
+  const connect = await getConnectState(db, contractId);
+  return connect?.readyToProcessPayments === true;
+}
+
+/**
+ * Connect 経路で課金を始める。接続アカウント上に金額だけの Checkout を
+ * 作り、課金レコードに接続アカウントIDを残す（解約と突き合わせの
+ * 突合用）。接続アカウント上の顧客は従来経路の顧客とは別物なので、
+ * 既存レコードの顧客IDが Connect 経路のもの（stripeAccountId 一致）
+ * のときだけ引き継ぐ。
+ */
+async function startShopBillingViaConnect(
+  db: Firestore,
+  input: StartShopBillingInput,
+  accountId: string,
+): Promise<StartShopBillingResult> {
+  const existing = await getShopBilling(db, input.eventId, input.exhibitorId);
+  const metadata = {
+    contractId: input.contractId,
+    eventId: input.eventId,
+    exhibitorId: input.exhibitorId,
+  };
+  const origin = resolveAppOrigin();
+  try {
+    const result = await createConnectCheckout(
+      asConnectClient(createConnectClient()),
+      {
+        accountId,
+        customerId:
+          existing?.stripeAccountId === accountId
+            ? existing.stripeCustomerId
+            : null,
+        customerName: input.exhibitorName,
+        amount: input.monthlyAmount,
+        billingType: 'subscription',
+        productName: 'Push-taro.スタンプラリー 参加店 月額料金',
+        metadata,
+        successUrl: `${origin}/event-admin/${input.eventId}/billing?checkout=success`,
+        cancelUrl: `${origin}/event-admin/${input.eventId}/billing?checkout=canceled`,
+      },
+    );
+    const billing = await writeShopBilling(db, input.eventId, input.exhibitorId, {
+      monthlyAmount: input.monthlyAmount,
+      stripeCustomerId: result.customerId,
+      stripeAccountId: accountId,
+      checkoutSessionId: result.sessionId,
+      checkoutUrl: result.url,
+      status:
+        existing && existing.status !== 'canceled' ? existing.status : 'none',
+      canceledByAdmin: false,
+    });
+    return { ok: true, billing, checkoutUrl: result.url };
+  } catch (error) {
+    return {
+      ok: false,
+      status: 502,
+      error:
+        error instanceof Error
+          ? error.message
+          : '支払いページの発行に失敗しました',
+    };
+  }
+}
+
 export async function startShopBilling(
   db: Firestore,
   input: StartShopBillingInput,
 ): Promise<StartShopBillingResult> {
+  // Connect 接続済みで決済可能な契約は Connect 経路を優先する。
+  // 接続途中（決済不可）で従来設定も無い場合は、接続の続きを案内する。
+  if (isConnectAvailable()) {
+    const connect = await getConnectState(db, input.contractId);
+    if (connect?.readyToProcessPayments) {
+      return startShopBillingViaConnect(db, input, connect.accountId);
+    }
+    if (connect) {
+      const settings = await getStripeBillingSettings(db, input.contractId);
+      if (!settings) {
+        return {
+          ok: false,
+          status: 400,
+          error:
+            'Stripeの接続が完了していません。課金管理の「Stripeを接続する」から本人確認と入金口座の登録を済ませてください',
+        };
+      }
+    }
+  }
   const settings = await getStripeBillingSettings(db, input.contractId);
   if (!settings) {
     return {
       ok: false,
       status: 400,
-      error: 'Stripe設定が未完了です。先にAPIキーとWebhookシークレットを保存してください',
+      error:
+        'Stripeの準備ができていません。課金管理の「Stripeを接続する」から接続するか、接続を使わない場合はAPIキーとWebhookシークレットを保存してください',
     };
   }
   const stripe = createStripeClient(settings.secretKey);
   const existing = await getShopBilling(db, input.eventId, input.exhibitorId);
 
-  let customerId = existing?.stripeCustomerId ?? null;
+  // Connect 経路の顧客は接続アカウント上の別物なので引き継がない。
+  let customerId =
+    existing && !existing.stripeAccountId ? existing.stripeCustomerId : null;
   if (!customerId) {
     const customer = await stripe.customers.create({
       name: input.exhibitorName,
@@ -1214,6 +1331,8 @@ export async function startShopBilling(
   const billing = await writeShopBilling(db, input.eventId, input.exhibitorId, {
     monthlyAmount: input.monthlyAmount,
     stripeCustomerId: customerId,
+    // 従来経路で発行し直したら Connect の紐づけは外す
+    stripeAccountId: null,
     checkoutSessionId: session.id,
     checkoutUrl: session.url,
     status:
@@ -1248,18 +1367,27 @@ export async function cancelShopBilling(
   await writeShopBilling(db, eventId, exhibitorId, { canceledByAdmin: true });
 
   if (existing.stripeSubscriptionId) {
-    const settings = await getStripeBillingSettings(db, contractId);
-    if (!settings) {
-      return {
-        ok: false,
-        status: 400,
-        error: 'Stripe設定が未完了です。先にAPIキーとWebhookシークレットを保存してください',
-      };
-    }
     try {
-      await createStripeClient(settings.secretKey).subscriptions.cancel(
-        existing.stripeSubscriptionId,
-      );
+      if (existing.stripeAccountId) {
+        // Connect 経路のサブスクリプションは接続アカウント上で解約する
+        await cancelConnectSubscription(
+          asConnectClient(createConnectClient()),
+          existing.stripeAccountId,
+          existing.stripeSubscriptionId,
+        );
+      } else {
+        const settings = await getStripeBillingSettings(db, contractId);
+        if (!settings) {
+          return {
+            ok: false,
+            status: 400,
+            error: 'Stripe設定が未完了です。先にAPIキーとWebhookシークレットを保存してください',
+          };
+        }
+        await createStripeClient(settings.secretKey).subscriptions.cancel(
+          existing.stripeSubscriptionId,
+        );
+      }
     } catch (error) {
       // 既に Stripe 側で解約済みの場合は成功扱いにする。
       const code = (error as { code?: string })?.code;
@@ -1386,11 +1514,29 @@ export async function applyStripeWebhookEffect(
   const exhibitorId = billing.exhibitorId;
 
   if (effect.payment) {
-    const ref = db
+    // 同じ支払いの二重記録を防ぐ突合。支払い記録のドキュメントIDは
+    // Stripe イベントIDのため、同じイベントの再送は create の失敗で
+    // 止まるが、突き合わせ（lib/stripe-reconcile.ts）が先に記録した
+    // 支払いへ後着の Webhook（別のイベントID）が来ると二重になる。
+    // 同じ請求書・同じ結果（paid/failed）の記録が既にあれば重複
+    // （failed の後の paid は別結果として通す）。
+    const paymentsRef = db
       .collection('events')
       .doc(eventId)
-      .collection(BILLING_PAYMENTS_COLLECTION)
-      .doc(event.id);
+      .collection(BILLING_PAYMENTS_COLLECTION);
+    if (effect.payment.invoiceId) {
+      const existingPayments = await paymentsRef
+        .where('stripeInvoiceId', '==', effect.payment.invoiceId)
+        .limit(5)
+        .get();
+      const alreadyRecorded = existingPayments.docs.some(
+        (doc) => doc.data().status === effect.payment!.status,
+      );
+      if (alreadyRecorded) {
+        return { applied: false, duplicate: true };
+      }
+    }
+    const ref = paymentsRef.doc(event.id);
     try {
       await ref.create({
         exhibitorId,

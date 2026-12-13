@@ -1,7 +1,8 @@
 // app/api/events/[eventId]/shop-billings/route.ts
 // 課金オプション: 店ごとの課金状態一覧と収支サマリ（主催者）。
-// 状態・合計はすべてローカル記録（Webhook で蓄積した Firestore）が正で、
-// Stripe API へは問い合わせない。
+// 状態・合計はローカル記録（Webhook で蓄積した Firestore）が正だが、
+// 応答前に未払い分の Stripe 突き合わせを行う（lib/stripe-reconcile.ts。
+// Webhook が届かなかった支払いをここで反映する）。
 // オプション OFF の契約では 404 にして機能の存在自体を隠す。
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/firebase-admin';
@@ -14,6 +15,9 @@ import {
   listShopBillings,
   summarizePaymentsByMonth,
 } from '@/lib/event-billing';
+import { listAdPlacements } from '@/lib/event-ads';
+import { listPendingApplications } from '@/lib/event-apply';
+import { reconcileEventPayments } from '@/lib/stripe-reconcile';
 
 export const dynamic = 'force-dynamic';
 
@@ -30,15 +34,45 @@ export async function GET(
     return NextResponse.json({ error: '見つかりません' }, { status: 404 });
   }
 
-  const [exhibitors, billings, recentPayments, allPayments, coupons, pushRequests] =
-    await Promise.all([
+  const loadAll = () =>
+    Promise.all([
       listExhibitors(eventId),
       listShopBillings(db, eventId),
       listBillingPayments(db, eventId, 50),
       listBillingPayments(db, eventId, 1000),
       listCoupons(eventId),
       listPushRequestsForAdmin(db, eventId),
+      listAdPlacements(db, eventId),
+      listPendingApplications(db, eventId),
     ]);
+  let [
+    exhibitors,
+    billings,
+    recentPayments,
+    allPayments,
+    coupons,
+    pushRequests,
+    placements,
+    applications,
+  ] = await loadAll();
+  // Webhook が届かなかった支払いの突き合わせ（申込の実体化も含む）。
+  const reconciled = await reconcileEventPayments(db, organizer.contractId, {
+    billings,
+    placements,
+    applications,
+  });
+  if (reconciled.flipped > 0) {
+    [
+      exhibitors,
+      billings,
+      recentPayments,
+      allPayments,
+      coupons,
+      pushRequests,
+      placements,
+      applications,
+    ] = await loadAll();
+  }
   const summary = summarizePaymentsByMonth(allPayments, new Date());
 
   // 手動入金の対象候補: 支払い待ちのクーポンとプッシュ申請を店ごとに引く
