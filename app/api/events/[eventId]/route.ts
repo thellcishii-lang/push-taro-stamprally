@@ -13,6 +13,7 @@ import {
   UpdateEventInput,
 } from '@/lib/event-store';
 import { canDeleteEvent } from '@/lib/event';
+import { isAdsActionAllowed, resolveAdsOptionEnabled } from '@/lib/event-ads';
 import {
   listUnifiedPortalMemberIds,
   removeUnifiedPortalTilesForMembers,
@@ -59,6 +60,11 @@ const EDITABLE_FIELDS: Array<keyof UpdateEventInput> = [
   'loginBonusEnabled',
   'loginBonusDays',
   'links',
+  // 広告設定（ON/OFF・枠数・料金）。保存先は広告管理画面で、
+  // 特設サイト設定の全置換保存とは分けて部分更新で受ける。
+  'adsEnabled',
+  'adsSlots',
+  'adsPrice',
   // subscriberCap は含めない: 料金（契約枠）の軸のため、変更は運営側のみ
   // （/api/admin/events/[eventId]）。
   'backupRetentionDays',
@@ -68,10 +74,10 @@ const EDITABLE_FIELDS: Array<keyof UpdateEventInput> = [
 export async function PATCH(
   request: Request,
   { params }: { params: Promise<{ eventId: string }> },
-) {
+): Promise<NextResponse> {
   const { eventId } = await params;
   const result = await loadOwnedEvent(request, eventId);
-  if ('error' in result) return result.error;
+  if ('error' in result) return result.error as NextResponse;
   const event = result.event;
 
   // 初回パスワード変更が未完了の間は更新できない。
@@ -106,6 +112,43 @@ export async function PATCH(
   }
   if (Object.keys(patch).length === 0) {
     return NextResponse.json({ error: '変更項目がありません' }, { status: 400 });
+  }
+
+  // 広告設定のガード（特設サイト設定の保存と同じ規則）:
+  // 有効化には料金が必須で、広告オプション未契約の間は新たに有効にできない。
+  if (
+    patch.adsEnabled !== undefined ||
+    patch.adsSlots !== undefined ||
+    patch.adsPrice !== undefined
+  ) {
+    const nextAdsEnabled =
+      patch.adsEnabled !== undefined ? patch.adsEnabled === true : event.adsEnabled;
+    const nextAdsPrice =
+      patch.adsPrice !== undefined
+        ? typeof patch.adsPrice === 'number'
+          ? patch.adsPrice
+          : null
+        : event.adsPrice;
+    if (nextAdsEnabled && nextAdsPrice === null) {
+      return NextResponse.json(
+        { error: '広告を有効にする場合は、広告料金を設定してください' },
+        { status: 400 },
+      );
+    }
+    if (nextAdsEnabled && !event.adsEnabled) {
+      const adsOptionEnabled = await resolveAdsOptionEnabled(event.ownerUid);
+      if (
+        !isAdsActionAllowed('enable-setting', {
+          adsOptionEnabled,
+          adsEnabled: event.adsEnabled,
+        })
+      ) {
+        return NextResponse.json(
+          { error: '広告を有効にするには、広告オプションの契約が必要です' },
+          { status: 403 },
+        );
+      }
+    }
   }
 
   try {

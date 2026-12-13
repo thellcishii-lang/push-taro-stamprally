@@ -8,6 +8,7 @@
 // - 単発課金（coupon-issue / push-send）で対象が指定された場合は、Stripe
 //   経由と同じ反映経路（applyChargeEffect）を使い、金額の突き合わせと
 //   対象の有効化まで行う。対象が無い場合は記録だけ残す。
+import { createHash } from 'node:crypto';
 import type { Firestore } from 'firebase-admin/firestore';
 import {
   BILLING_PAYMENTS_COLLECTION,
@@ -103,7 +104,54 @@ export interface RecordManualPaymentResult {
   payment: BillingPaymentRecord;
   /** 対象の有効化・状態反映までできたか。金額不一致などは false で reason が付く */
   applied: boolean;
+  /**
+   * 同じ入金の再送（冪等キーが一致する既存記録あり）で、新規記録を
+   * 作らなかった場合に true。二重クリックや通信リトライで月額の
+   * 期間が二重に延びるのを防ぐ。
+   */
+  duplicate?: boolean;
   reason?: string;
+}
+
+/**
+ * 手動入金の冪等キー（純粋関数）。
+ *
+ * 同じ参加店・同じ種別・同じ金額・同じ入金日・同じ対象の手動記録は
+ * 同じ入金とみなす。ドキュメントIDをこのキーから決めることで、
+ * 二重送信は Firestore の create 競合として検出でき、記録も
+ * 期間延長も一度だけになる。別の入金として記録したい場合は
+ * 入金日を分ける（同日に同額を2件受けるケースは入金日を分けて
+ * 記録する運用）。
+ */
+export function manualPaymentIdempotencyKey(
+  exhibitorId: string,
+  input: ManualPaymentInput,
+): string {
+  const raw = [
+    exhibitorId,
+    input.kind,
+    String(input.amount),
+    input.paidDate,
+    input.targetId ?? '',
+  ].join('|');
+  return createHash('sha256').update(raw).digest('hex').slice(0, 32);
+}
+
+/** 冪等キーから決まる手動記録のドキュメントID。 */
+export function manualPaymentId(
+  exhibitorId: string,
+  input: ManualPaymentInput,
+): string {
+  return `manual_${manualPaymentIdempotencyKey(exhibitorId, input)}`;
+}
+
+function isAlreadyExistsError(error: unknown): boolean {
+  const e = error as { code?: unknown; message?: unknown };
+  return (
+    e?.code === 6 ||
+    e?.code === 'already-exists' ||
+    (typeof e?.message === 'string' && e.message.includes('ALREADY_EXISTS'))
+  );
 }
 
 function manualRecord(
@@ -141,7 +189,7 @@ export async function recordManualBillingPayment(
     .collection('events')
     .doc(eventId)
     .collection(BILLING_PAYMENTS_COLLECTION);
-  const paymentId = `manual_${paymentsRef.doc().id}`;
+  const paymentId = manualPaymentId(exhibitorId, input);
 
   // 単発課金で対象が指定されている場合は、Stripe 経由と同じ反映経路を使う
   if (
@@ -163,25 +211,42 @@ export async function recordManualBillingPayment(
     return {
       payment: manualRecord(paymentId, exhibitorId, input, paidAt, paidAt),
       applied: result.applied,
+      ...(result.duplicate ? { duplicate: true } : {}),
       ...(result.reason ? { reason: result.reason } : {}),
     };
   }
 
   const occurredAt = new Date().toISOString();
-  await paymentsRef.doc(paymentId).create({
-    exhibitorId,
-    kind: input.kind,
-    targetId: null,
-    amount: input.amount,
-    status: 'paid',
-    paidAt,
-    occurredAt,
-    stripeEventId: null,
-    stripeInvoiceId: null,
-    stripeCheckoutSessionId: null,
-    source: 'manual',
-    note: input.note,
-  });
+  try {
+    await paymentsRef.doc(paymentId).create({
+      exhibitorId,
+      kind: input.kind,
+      targetId: null,
+      amount: input.amount,
+      status: 'paid',
+      paidAt,
+      occurredAt,
+      stripeEventId: null,
+      stripeInvoiceId: null,
+      stripeCheckoutSessionId: null,
+      source: 'manual',
+      note: input.note,
+    });
+  } catch (error) {
+    if (!isAlreadyExistsError(error)) throw error;
+    // 同じ入金の再送: 記録も期間延長もやり直さない。
+    return {
+      payment: manualRecord(
+        paymentId,
+        exhibitorId,
+        { ...input, targetId: null },
+        paidAt,
+        occurredAt,
+      ),
+      applied: false,
+      duplicate: true,
+    };
+  }
 
   if (input.kind === 'subscription') {
     const existing = await getShopBilling(db, eventId, exhibitorId);

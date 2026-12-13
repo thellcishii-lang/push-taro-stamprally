@@ -5,7 +5,7 @@
 // - 特設サイト（本家）のプロジェクトトップに表示される参加店は5件だけ。
 //   参加店は月額（プロジェクトの topPlacementPrice）を払うと、その5枠に
 //   優先表示される（表示側の選定は本家が行う。ここは課金の正を持つ）。
-// - 決済レールは店舗課金オプションと共用: 「主催者自身の Stripe」
+// - 決済レールは課金オプションと共用: 「主催者自身の Stripe」
 //   （lib/event-billing.ts の設定・Webhook 受信口）を使い、Checkout の
 //   metadata.kind = 'top-placement' で店舗課金と区別する。
 // - 掲載状態は参加店ドキュメントのトップレベル項目 `topFeatured` に
@@ -378,7 +378,7 @@ async function writeTopPlacement(
 /**
  * プロジェクトのトップ掲載が「今買える」状態かどうかと、その理由。
  * 店舗ページの表示判定と購入 API の検証で共用する。
- * 契約者レコードが無い・店舗課金オプション OFF・Stripe 未設定の
+ * 契約者レコードが無い・課金オプション OFF・Stripe 未設定の
  * いずれかなら買えない（店舗課金のレールを使うため）。
  */
 export interface TopPlacementAvailability {

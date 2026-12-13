@@ -223,14 +223,26 @@ export interface BillingMonthlySummary {
  */
 export function summarizePaymentsByMonth(
   payments: Array<
-    Pick<BillingPaymentRecord, 'amount' | 'status' | 'paidAt' | 'occurredAt'>
+    Pick<
+      BillingPaymentRecord,
+      | 'amount'
+      | 'status'
+      | 'paidAt'
+      | 'occurredAt'
+      | 'exhibitorId'
+      | 'kind'
+      | 'source'
+      | 'targetId'
+    >
   >,
   now: Date,
 ): BillingMonthlySummary {
   const { current, previous } = currentAndPreviousMonthKeys(now);
   let currentMonthTotal = 0;
   let previousMonthTotal = 0;
-  for (const payment of payments) {
+  for (const payment of dedupeBillingPayments(
+    payments as BillingPaymentRecord[],
+  )) {
     if (payment.status !== 'paid') continue;
     const key = monthKeyJst(payment.paidAt ?? payment.occurredAt);
     if (key === current) currentMonthTotal += payment.amount;
@@ -754,6 +766,40 @@ export const BILLING_PAYMENTS_CSV_HEADER = [
 ] as const;
 
 /**
+ * 手動記録と Stripe 記録の二重計上を除く（純粋関数）。
+ *
+ * 月額を Stripe で受け取った後に、同じ入金を手動でも記録してしまうと
+ * 集計が二重になる。支払い済みの手動記録は、同じ参加店・同じ種別・
+ * 同じ金額の Stripe 支払い済み記録があり、対象（targetId）が一致するか
+ * 入金月（JST）が同じ場合に、同じ入金の二重記録として集計から除く
+ * （Stripe 記録を正とする）。失敗記録は除かない。記録自体は消さない
+ * ため、明細の一覧では両方見える。
+ */
+export function dedupeBillingPayments(
+  payments: BillingPaymentRecord[],
+): BillingPaymentRecord[] {
+  const monthOf = (payment: BillingPaymentRecord): string =>
+    formatJstDateTime(payment.paidAt ?? payment.occurredAt).slice(0, 7);
+  const stripePaid = payments.filter(
+    (payment) => payment.source === 'stripe' && payment.status === 'paid',
+  );
+  return payments.filter((payment) => {
+    if (payment.source !== 'manual' || payment.status !== 'paid') return true;
+    const duplicated = stripePaid.some(
+      (stripe) =>
+        stripe.exhibitorId === payment.exhibitorId &&
+        stripe.kind === payment.kind &&
+        stripe.amount === payment.amount &&
+        ((payment.targetId !== null &&
+          stripe.targetId !== null &&
+          stripe.targetId === payment.targetId) ||
+          monthOf(stripe) === monthOf(payment)),
+    );
+    return !duplicated;
+  });
+}
+
+/**
  * 入金一覧の CSV を組み立てる（純粋関数）。
  * - 店名・登録住所は参加店から、サブスクリプションIDとチェックアウト
  *   セッションIDは店ごとの課金レコードから引く（支払い記録自体には
@@ -768,7 +814,7 @@ export function buildBillingPaymentsCsv(
 ): string {
   const exhibitorById = new Map(exhibitors.map((e) => [e.id, e]));
   const billingByExhibitor = new Map(billings.map((b) => [b.exhibitorId, b]));
-  const sorted = [...payments].sort((a, b) =>
+  const sorted = [...dedupeBillingPayments(payments)].sort((a, b) =>
     a.occurredAt.localeCompare(b.occurredAt),
   );
   const lines: string[] = [BILLING_PAYMENTS_CSV_HEADER.join(',')];
@@ -857,7 +903,7 @@ export function summarizeBillingPayments(
     return bucket;
   };
 
-  for (const payment of payments) {
+  for (const payment of dedupeBillingPayments(payments)) {
     const date = formatJstDateTime(payment.paidAt ?? payment.occurredAt).slice(0, 10);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
     const buckets = [
@@ -989,7 +1035,7 @@ export function buildBillingFailureNoticeEmail(input: {
 <p>請求額: ${input.amount.toLocaleString()}円</p>
 <p>カードの有効期限切れや残高不足などが考えられます。お店へご連絡のうえ、お支払い方法のご確認をお願いいたします。</p>
 <p>このままお支払いが完了しない場合、そのお店の掲載は自動的に停止します（掲載が止まっても、お店の情報はそのまま保存されます）。</p>
-<p>お支払い状況は管理画面の「店舗課金」ページでご確認いただけます。</p>
+<p>お支払い状況は管理画面の「課金」ページでご確認いただけます。</p>
 `,
   };
 }
@@ -1060,7 +1106,7 @@ export async function notifyBillingFailureOnce(
 // ─── オプション有効な契約者の解決 ───
 
 /**
- * ログイン中の主催者（ownerUid）から、店舗課金オプションが有効な
+ * ログイン中の主催者（ownerUid）から、課金オプションが有効な
  * 契約者レコードを引く。契約者でない／オプション OFF なら null。
  * API 側は null のとき 404 にして機能の存在自体を隠す。
  */

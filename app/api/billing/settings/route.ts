@@ -1,5 +1,5 @@
 // app/api/billing/settings/route.ts
-// 店舗課金オプションの Stripe 設定（主催者単位）。
+// 課金オプションの Stripe 設定（主催者単位）。
 // 主催者自身の Stripe の APIキーと Webhook シークレットを保存する。
 // キーの値はレスポンスに絶対に含めない: GET は「保存済みかどうか」と
 // Webhook URL の案内だけを返し、PUT の応答も状態だけを返す。

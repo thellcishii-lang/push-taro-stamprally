@@ -3,8 +3,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   manualPaidAtIso,
+  manualPaymentId,
+  manualPaymentIdempotencyKey,
   nextManualPeriodEnd,
   parseManualPaymentInput,
+  type ManualPaymentInput,
 } from './event-manual-payment';
 
 describe('parseManualPaymentInput', () => {
@@ -113,5 +116,42 @@ describe('nextManualPeriodEnd', () => {
     expect(
       nextManualPeriodEnd('2026-10-01T00:00:00.000Z', '2026-11-28T03:00:00.000Z'),
     ).toBe('2026-12-28T03:00:00.000Z');
+  });
+});
+
+describe('manualPaymentIdempotencyKey（冪等キー）', () => {
+  const input: ManualPaymentInput = {
+    kind: 'subscription',
+    amount: 3000,
+    paidDate: '2026-11-28',
+    note: '銀行振込',
+    targetId: null,
+  };
+
+  it('同じ入金は同じキー・同じドキュメントIDになる', () => {
+    expect(manualPaymentIdempotencyKey('shop-1', input)).toBe(
+      manualPaymentIdempotencyKey('shop-1', { ...input }),
+    );
+    expect(manualPaymentId('shop-1', input)).toMatch(/^manual_[0-9a-f]{32}$/);
+  });
+
+  it('メモの違いではキーは変わらない（再送で二重記録しない）', () => {
+    expect(manualPaymentIdempotencyKey('shop-1', input)).toBe(
+      manualPaymentIdempotencyKey('shop-1', { ...input, note: '現金' }),
+    );
+  });
+
+  it('店・金額・入金日・対象が違えば別のキーになる', () => {
+    const base = manualPaymentIdempotencyKey('shop-1', input);
+    expect(manualPaymentIdempotencyKey('shop-2', input)).not.toBe(base);
+    expect(manualPaymentIdempotencyKey('shop-1', { ...input, amount: 4000 })).not.toBe(base);
+    expect(manualPaymentIdempotencyKey('shop-1', { ...input, paidDate: '2026-11-29' })).not.toBe(base);
+    expect(
+      manualPaymentIdempotencyKey('shop-1', {
+        ...input,
+        kind: 'coupon-issue',
+        targetId: 'coupon-1',
+      }),
+    ).not.toBe(base);
   });
 });

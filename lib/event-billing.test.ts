@@ -8,6 +8,7 @@ import {
   buildBillingFailureNoticeEmail,
   buildBillingPaymentsCsv,
   buildBillingSummaryCsv,
+  dedupeBillingPayments,
   summarizeBillingPayments,
   currentAndPreviousMonthKeys,
   effectFromStripeEvent,
@@ -125,14 +126,14 @@ describe('JST 月キーと収支集計', () => {
     const now = new Date('2026-11-14T03:00:00.000Z'); // JST 2026-11-14
     const summary = summarizePaymentsByMonth(
       [
-        { amount: 3000, status: 'paid', paidAt: '2026-11-02T01:00:00.000Z', occurredAt: '2026-11-02T01:00:00.000Z' },
+        { amount: 3000, status: 'paid', paidAt: '2026-11-02T01:00:00.000Z', occurredAt: '2026-11-02T01:00:00.000Z', exhibitorId: 'shop-1', kind: 'subscription', source: 'stripe', targetId: null },
         // UTC 10/31 16:00 = JST 11/1 → 今月
-        { amount: 2000, status: 'paid', paidAt: '2026-10-31T16:00:00.000Z', occurredAt: '2026-10-31T16:00:00.000Z' },
-        { amount: 4000, status: 'paid', paidAt: '2026-10-10T01:00:00.000Z', occurredAt: '2026-10-10T01:00:00.000Z' },
+        { amount: 2000, status: 'paid', paidAt: '2026-10-31T16:00:00.000Z', occurredAt: '2026-10-31T16:00:00.000Z', exhibitorId: 'shop-1', kind: 'subscription', source: 'stripe', targetId: null },
+        { amount: 4000, status: 'paid', paidAt: '2026-10-10T01:00:00.000Z', occurredAt: '2026-10-10T01:00:00.000Z', exhibitorId: 'shop-1', kind: 'subscription', source: 'stripe', targetId: null },
         // 失敗は数えない
-        { amount: 9000, status: 'failed', paidAt: null, occurredAt: '2026-11-05T00:00:00.000Z' },
+        { amount: 9000, status: 'failed', paidAt: null, occurredAt: '2026-11-05T00:00:00.000Z', exhibitorId: 'shop-1', kind: 'subscription', source: 'stripe', targetId: null },
         // 先々月は数えない
-        { amount: 7000, status: 'paid', paidAt: '2026-09-30T01:00:00.000Z', occurredAt: '2026-09-30T01:00:00.000Z' },
+        { amount: 7000, status: 'paid', paidAt: '2026-09-30T01:00:00.000Z', occurredAt: '2026-09-30T01:00:00.000Z', exhibitorId: 'shop-1', kind: 'subscription', source: 'stripe', targetId: null },
       ],
       now,
     );
@@ -652,6 +653,83 @@ describe('summarizeBillingPayments', () => {
     );
     expect(summary.daily).toEqual([]);
     expect(summary.totalPaidCount).toBe(0);
+  });
+});
+
+describe('dedupeBillingPayments（手動とStripeの二重計上ガード）', () => {
+  const exhibitors = [{ id: 'shop-1', name: 'カレー堂', address: null }];
+
+  it('同じ月・同じ金額の手動月額記録はStripe記録と二重に数えない', () => {
+    const payments = [
+      paymentRecord(),
+      paymentRecord({
+        id: 'manual_1',
+        source: 'manual',
+        stripeInvoiceId: null,
+        paidAt: '2026-11-10T03:00:00.000Z',
+        occurredAt: '2026-11-10T03:00:00.000Z',
+      }),
+    ];
+    expect(dedupeBillingPayments(payments).map((p) => p.id)).toEqual(['evt_1']);
+    const summary = summarizeBillingPayments(payments, exhibitors);
+    expect(summary.totalPaidCount).toBe(1);
+    expect(summary.totalPaidAmount).toBe(3000);
+    const csv = buildBillingPaymentsCsv(payments, exhibitors, []);
+    expect(csv.match(/支払い済み/g)).toHaveLength(1);
+  });
+
+  it('月が違う手動記録は別の入金として数える', () => {
+    const payments = [
+      paymentRecord(),
+      paymentRecord({
+        id: 'manual_1',
+        source: 'manual',
+        stripeInvoiceId: null,
+        paidAt: '2026-12-02T00:00:00.000Z',
+        occurredAt: '2026-12-02T00:00:00.000Z',
+      }),
+    ];
+    expect(dedupeBillingPayments(payments)).toHaveLength(2);
+  });
+
+  it('単発課金は対象が一致すれば月が違っても二重に数えない', () => {
+    const payments = [
+      paymentRecord({
+        kind: 'coupon-issue',
+        amount: 500,
+        targetId: 'coupon-1',
+      }),
+      paymentRecord({
+        id: 'manual_1',
+        kind: 'coupon-issue',
+        amount: 500,
+        targetId: 'coupon-1',
+        source: 'manual',
+        stripeInvoiceId: null,
+        paidAt: '2026-12-05T00:00:00.000Z',
+        occurredAt: '2026-12-05T00:00:00.000Z',
+      }),
+    ];
+    expect(dedupeBillingPayments(payments).map((p) => p.id)).toEqual(['evt_1']);
+  });
+
+  it('金額や店が違う手動記録は除かない', () => {
+    const payments = [
+      paymentRecord(),
+      paymentRecord({
+        id: 'manual_1',
+        source: 'manual',
+        amount: 4000,
+        stripeInvoiceId: null,
+      }),
+      paymentRecord({
+        id: 'manual_2',
+        source: 'manual',
+        exhibitorId: 'shop-2',
+        stripeInvoiceId: null,
+      }),
+    ];
+    expect(dedupeBillingPayments(payments)).toHaveLength(3);
   });
 });
 

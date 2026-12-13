@@ -134,6 +134,13 @@ const adsIcon = (
   </NavIcon>
 );
 
+const aiIcon = (
+  <NavIcon>
+    <path d="M12 3l1.8 4.6L18.5 9l-4.7 1.4L12 15l-1.8-4.6L5.5 9l4.7-1.4z" />
+    <path d="M19 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z" />
+  </NavIcon>
+);
+
 const externalIcon = (
   <NavIcon>
     <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
@@ -345,6 +352,7 @@ export function AdminNav({
         // 契約では課金ページ側で案内文を出す（API が 404 を返す）。
         { type: 'item', key: 'billing', href: `/event-admin/${eventId}/billing`, label: adminText(locale, 'navBilling'), icon: billingIcon },
         { type: 'item', key: 'settings', href: `/event-admin/${eventId}/settings`, label: adminText(locale, 'navConfig'), icon: gearIcon },
+        { type: 'item', key: 'ai-settings', href: `/event-admin/${eventId}/ai-settings`, label: adminText(locale, 'navAiSettings'), icon: aiIcon },
       ]
     : [
         { type: 'item', key: '設定', href: '/event-admin', label: adminText(locale, 'navSettings'), icon: settingsIcon },

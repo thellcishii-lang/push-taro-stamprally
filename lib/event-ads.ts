@@ -303,7 +303,7 @@ export function isAdsActionAllowed(
 /**
  * プロジェクトの所有者（ownerUid）から、広告オプションが有効な
  * 契約かどうかを引く。契約者レコードが無い・フィールドが無い場合は
- * 未契約（false）として扱う（店舗課金オプションと同じ倒し方）。
+ * 未契約（false）として扱う（課金オプションと同じ倒し方）。
  */
 export async function resolveAdsOptionEnabled(
   ownerUid: string,
@@ -902,7 +902,7 @@ async function writeAdPlacement(
 // ─── 購入条件の解決（トップ掲載と同じ） ───
 
 /**
- * 広告の課金レールが使える状態かどうか。店舗課金オプションと
+ * 広告の課金レールが使える状態かどうか。課金オプションと
  * 主催者自身の Stripe を共用するため、条件はトップ掲載と同一
  * （契約者レコードがあり、オプション ON で、Stripe 設定済み）。
  * 料金 0 のプロジェクトではそもそも呼ばれない（課金不要）。

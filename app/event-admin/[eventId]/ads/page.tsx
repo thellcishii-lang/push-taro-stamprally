@@ -31,6 +31,7 @@ import {
 import { adminText, uiText } from '@/lib/ui-text';
 import { AdminShell } from '@/components/AdminShell';
 import { CapWarningBanner } from '@/components/CapWarningBanner';
+import { OptionApplyBlock } from '@/components/OptionApplyBlock';
 import { AdminNav } from '../AdminNav';
 
 interface AdContent {
@@ -125,6 +126,30 @@ const rejectButtonStyle: React.CSSProperties = {
   cursor: 'pointer',
 };
 
+const switchStyle = (on: boolean): React.CSSProperties => ({
+  position: 'relative',
+  width: 52,
+  height: 30,
+  borderRadius: 999,
+  border: 'none',
+  backgroundColor: on ? '#16a34a' : '#cbd5e1',
+  cursor: 'pointer',
+  flexShrink: 0,
+  padding: 0,
+});
+
+const switchKnobStyle = (on: boolean): React.CSSProperties => ({
+  position: 'absolute',
+  top: 3,
+  left: on ? 25 : 3,
+  width: 24,
+  height: 24,
+  borderRadius: '50%',
+  backgroundColor: '#ffffff',
+  boxShadow: '0 1px 3px rgba(15, 23, 42, 0.35)',
+  transition: 'left 0.15s ease',
+});
+
 const badgeStyle = (bg: string): React.CSSProperties => ({
   backgroundColor: bg,
   color: '#ffffff',
@@ -198,6 +223,12 @@ export default function EventAdsAdminPage() {
   const [adsEnabled, setAdsEnabled] = useState(false);
   // 広告オプション（本家との別料金契約）。無効な間は承認・却下できない。
   const [adsOptionEnabled, setAdsOptionEnabled] = useState(true);
+  // 広告設定（特設サイト編集から移動）。保存は PATCH で部分更新する。
+  const [settingsEnabled, setSettingsEnabled] = useState(false);
+  const [settingsSlots, setSettingsSlots] = useState('5');
+  const [settingsPrice, setSettingsPrice] = useState('');
+  const [settingsSaving, setSettingsSaving] = useState(false);
+  const [settingsMessage, setSettingsMessage] = useState('');
   const [message, setMessage] = useState('');
   const [loadMessage, setLoadMessage] = useState('');
   const [busy, setBusy] = useState(false);
@@ -239,6 +270,13 @@ export default function EventAdsAdminPage() {
       setAds((data.ads as AdminAdItem[]) ?? []);
       setAdsEnabled(data.adsEnabled === true);
       setAdsOptionEnabled(data.adsOptionEnabled === true);
+      setSettingsEnabled(data.adsEnabled === true);
+      setSettingsSlots(
+        typeof data.adsSlots === 'number' ? String(data.adsSlots) : '5',
+      );
+      setSettingsPrice(
+        typeof data.adsPrice === 'number' ? String(data.adsPrice) : '',
+      );
       setLoadMessage('');
     } catch (e) {
       setLoadMessage(e instanceof Error ? e.message : adminText(locale, 'loadFailed'));
@@ -271,6 +309,36 @@ export default function EventAdsAdminPage() {
       setMessage(adminText(locale, 'loginFailed'));
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleSaveAdsSettings = async () => {
+    const slots = Number(settingsSlots);
+    const price = settingsPrice.trim() === '' ? null : Number(settingsPrice);
+    setSettingsSaving(true);
+    setSettingsMessage('');
+    try {
+      await callApi(`/api/events/${eventId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          adsEnabled: settingsEnabled,
+          adsSlots: slots,
+          adsPrice: price,
+        }),
+      });
+      setAdsEnabled(settingsEnabled);
+      setSettingsMessage(
+        adminText(
+          locale,
+          settingsEnabled ? 'adsSettingsSavedOn' : 'adsSettingsSavedOff',
+        ),
+      );
+    } catch (e) {
+      setSettingsMessage(
+        e instanceof Error ? e.message : adminText(locale, 'adsSettingsSaveFailed'),
+      );
+    } finally {
+      setSettingsSaving(false);
     }
   };
 
@@ -342,10 +410,95 @@ export default function EventAdsAdminPage() {
         <p style={adminFeedbackStyle}>{adminText(locale, 'adsSettingsOffNote')}</p>
       )}
       {!adsOptionEnabled && (
-        <p style={adminErrorTextStyle}>{adminText(locale, 'adsOptionRequiredNote')}</p>
+        <OptionApplyBlock eventId={eventId} kind="ads" locale={locale} />
       )}
       {loadMessage && <p style={adminErrorTextStyle}>{loadMessage}</p>}
       {actionMessage && <p style={adminFeedbackStyle}>{actionMessage}</p>}
+
+      <h2 style={{ fontSize: 16, fontWeight: 800, marginTop: 28 }}>
+        {adminText(locale, 'siteAdsTitle')}
+      </h2>
+      <p style={{ fontSize: 13, color: '#475569', marginTop: 6, lineHeight: 1.7 }}>
+        {adminText(locale, 'siteAdsNote')}
+      </p>
+      <div style={{ ...cardStyle, marginTop: 12, padding: 24 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={settingsEnabled}
+            aria-label={adminText(locale, 'siteAdsEnabledLabel')}
+            disabled={!adsOptionEnabled && !settingsEnabled}
+            onClick={() => setSettingsEnabled((current) => !current)}
+            style={{
+              ...switchStyle(settingsEnabled),
+              opacity: !adsOptionEnabled && !settingsEnabled ? 0.5 : 1,
+              cursor:
+                !adsOptionEnabled && !settingsEnabled ? 'not-allowed' : 'pointer',
+            }}
+          >
+            <span style={switchKnobStyle(settingsEnabled)} />
+          </button>
+          <span style={{ fontSize: 14, fontWeight: 700 }}>
+            {adminText(locale, 'siteAdsEnabledLabel')}
+          </span>
+          <span style={badgeStyle(settingsEnabled ? '#16a34a' : '#64748b')}>
+            {adminText(locale, settingsEnabled ? 'adsOnBadge' : 'adsOffBadge')}
+          </span>
+        </div>
+        <fieldset
+          disabled={!settingsEnabled}
+          style={{ border: 'none', margin: 0, padding: 0, opacity: settingsEnabled ? 1 : 0.55 }}
+        >
+          <label style={{ ...labelStyle, marginTop: 16, marginBottom: 0 }}>
+            {adminText(locale, 'siteAdsSlotsLabel')}
+            <input
+              style={inputStyle}
+              type="number"
+              min={1}
+              max={50}
+              step={1}
+              inputMode="numeric"
+              placeholder="5"
+              value={settingsSlots}
+              onChange={(e) => setSettingsSlots(e.target.value)}
+            />
+          </label>
+          <label style={{ ...labelStyle, marginTop: 16, marginBottom: 0 }}>
+            {adminText(locale, 'siteAdsPriceLabel')}
+            <input
+              style={inputStyle}
+              type="number"
+              min={0}
+              max={1000000}
+              step={100}
+              inputMode="numeric"
+              placeholder="3000"
+              value={settingsPrice}
+              onChange={(e) => setSettingsPrice(e.target.value)}
+            />
+          </label>
+          {settingsPrice.trim() === '0' && (
+            <p style={{ fontSize: 12.5, color: '#64748b', marginTop: 8 }}>
+              {adminText(locale, 'siteFreePriceNote')}
+            </p>
+          )}
+        </fieldset>
+        <p style={{ fontSize: 12.5, color: '#64748b', marginTop: 12, lineHeight: 1.7 }}>
+          {adminText(locale, 'siteAdsCancelNote')}
+        </p>
+        <button
+          onClick={() => void handleSaveAdsSettings()}
+          disabled={settingsSaving}
+          style={{ ...primaryButtonStyle, marginTop: 14 }}
+        >
+          <span style={adminButtonContentStyle}>
+            {settingsSaving && <ButtonSpinner />}
+            {adminText(locale, 'adsSettingsSaveButton')}
+          </span>
+        </button>
+        {settingsMessage && <p style={adminFeedbackStyle}>{settingsMessage}</p>}
+      </div>
 
       <h2 style={{ fontSize: 16, fontWeight: 800, marginTop: 28 }}>
         {adminText(locale, 'adsPendingSectionTitle')}

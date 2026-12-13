@@ -664,7 +664,7 @@ export function shopCoverPhotoStoragePath(
   return `events/${eventId}/shop-photos/${exhibitorId}/cover-${fileName}`;
 }
 
-// ─── 課金による掲載停止（店舗課金オプション） ───
+// ─── 課金による掲載停止（課金オプション） ───
 //
 // 参加店ドキュメントのトップレベル項目 `billingSuspended` で管理する。
 // プロフィール（profile）の中には入れない: 店が店舗専用ページで
@@ -827,7 +827,7 @@ export async function listBillingSuspendedExhibitorIds(
 }
 
 /**
- * 課金による掲載停止フラグの付け替え（店舗課金オプションの Webhook
+ * 課金による掲載停止フラグの付け替え（課金オプションの Webhook
  * 処理から使う）。プロフィールには触れない。店が無ければ false。
  */
 export async function setShopBillingSuspended(

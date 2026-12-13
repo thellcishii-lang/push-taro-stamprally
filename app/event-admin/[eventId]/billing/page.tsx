@@ -38,6 +38,7 @@ import {
 import { adminText, uiText, type AdminTextKey } from '@/lib/ui-text';
 import { AdminShell } from '@/components/AdminShell';
 import { CapWarningBanner } from '@/components/CapWarningBanner';
+import { OptionApplyBlock } from '@/components/OptionApplyBlock';
 import { AdminNav } from '../AdminNav';
 
 type ShopBillingStatus =
@@ -491,9 +492,11 @@ export default function EventBillingAdminPage() {
       setRowMessages((current) => ({
         ...current,
         [exhibitorId]:
-          data.applied === false
-            ? adminText(locale, 'billingManualNotApplied')
-            : adminText(locale, 'billingManualDone'),
+          data.duplicate === true
+            ? adminText(locale, 'billingManualDuplicate')
+            : data.applied === false
+              ? adminText(locale, 'billingManualNotApplied')
+              : adminText(locale, 'billingManualDone'),
       }));
       setManualOpenId(null);
       await loadBillings();
@@ -647,12 +650,15 @@ export default function EventBillingAdminPage() {
       )}
 
       {optionOff === true && (
-        <section style={{ ...cardStyle, marginTop: 22, padding: 24 }}>
-          <h2 style={sectionTitleStyle}>{adminText(locale, 'billingOptionOffTitle')}</h2>
-          <p style={{ fontSize: 13.5, color: '#475569', marginTop: 10, lineHeight: 1.7 }}>
-            {adminText(locale, 'billingOptionOffNote')}
-          </p>
-        </section>
+        <>
+          <section style={{ ...cardStyle, marginTop: 22, padding: 24 }}>
+            <h2 style={sectionTitleStyle}>{adminText(locale, 'billingOptionOffTitle')}</h2>
+            <p style={{ fontSize: 13.5, color: '#475569', marginTop: 10, lineHeight: 1.7 }}>
+              {adminText(locale, 'billingOptionOffNote')}
+            </p>
+          </section>
+          <OptionApplyBlock eventId={eventId} kind="billing" locale={locale} />
+        </>
       )}
 
       {optionOff === false && (

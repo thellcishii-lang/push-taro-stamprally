@@ -685,7 +685,7 @@ describe('参加店の自己登録（無料・前提条件・重複）', () => {
   });
 });
 
-describe('参加店の自己登録（住所・店舗課金オプション）', () => {
+describe('参加店の自己登録（住所・課金オプション）', () => {
   it('オプション ON で住所が無いと 400（申込レコードも作らない）', async () => {
     const { db, deps, applicationDocs } = setup({ billingOptionEnabled: true });
     const result = await startShopApplication(
@@ -900,7 +900,7 @@ describe('getApplyPageInfo', () => {
     });
   });
 
-  it('店舗課金オプション ON のときだけ billingAddressRequired が立つ', async () => {
+  it('課金オプション ON のときだけ billingAddressRequired が立つ', async () => {
     const on = setup({ billingOptionEnabled: true });
     const onInfo = await getApplyPageInfo(on.db, EVENT_ID, on.deps);
     expect(onInfo?.shop.billingAddressRequired).toBe(true);

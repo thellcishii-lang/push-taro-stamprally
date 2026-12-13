@@ -3,7 +3,7 @@
 //
 // 2026-11-17 Ishii の仕様: 申込の形は Push-taro 自身の申込と同じ
 // （申し込む → 払う → ログイン情報がメールで届く）。入口は2つ:
-// - 参加店登録ページ: 店が店名＋メール（店舗課金オプションが有効な
+// - 参加店登録ページ: 店が店名＋メール（課金オプションが有効な
 //   契約では住所も必須）で申し込み、プロジェクトの月額
 //   （shopMonthlyPrice）を主催者自身の Stripe で払う。支払いの確認が
 //   取れてから参加店レコードが作られ、アクセスコードの招待メールが
@@ -94,7 +94,7 @@ export interface PendingApplication {
   type: ApplicationType;
   name: string;
   email: string;
-  /** 登録時の住所（参加店のみ。店舗課金オプション ON のとき必須で収集し、実体化時に参加店ドキュメントのトップレベル address へ渡す） */
+  /** 登録時の住所（参加店のみ。課金オプション ON のとき必須で収集し、実体化時に参加店ドキュメントのトップレベル address へ渡す） */
   address: string | null;
   lang: Locale;
   status: ApplicationStatus;
@@ -771,7 +771,7 @@ const SHOP_NOT_AVAILABLE_ERROR = '現在参加店の登録は受け付けてい�
 
 /**
  * 参加店の自己登録を始める。
- * - 前提: プロジェクトに月額が設定され、主催者の店舗課金オプションと
+ * - 前提: プロジェクトに月額が設定され、主催者の課金オプションと
  *   Stripe が使える状態であること（charges/ads と同じ可用性解決）。
  * - 同じメールの既存レコードは decideExistingExhibitor で捌く
  *   （重複拒否／掲載停止中は拒否／3ヶ月経過は閉店にして通す）。
@@ -801,7 +801,7 @@ export async function startShopApplication(
   }
   const organizer = availability.organizer;
 
-  // 住所: 店舗課金オプションが有効な契約では必須（主催者発行と共通の
+  // 住所: 課金オプションが有効な契約では必須（主催者発行と共通の
   // parseRegistrationAddress で検証する）。検証した住所は申込レコードに
   // 保持し、実体化時に参加店ドキュメントのトップレベル address へ渡す。
   const addressResult = parseRegistrationAddress(
@@ -1001,7 +1001,7 @@ const AD_NOT_AVAILABLE_ERROR = '現在広告のお申し込みは受け付けて
  * 広告の自己申込を始める。
  * - 前提: 広告オプション（主催者の契約）が有効で、プロジェクトの
  *   広告が有効（adsEnabled）で、料金が設定されていること。
- *   有料の間は課金レール（店舗課金オプション＋Stripe）も必要。
+ *   有料の間は課金レール（課金オプション＋Stripe）も必要。
  *   料金 0 は支払いなしでそのまま実体化する（既存の広告の無料運用と
  *   同じく、Stripe が無くても申し込める）。
  * - 同じメールの既存レコードがあれば断る（協賛はログインへ案内）。
@@ -1347,7 +1347,7 @@ export interface ApplyPageInfo {
   shop: {
     available: boolean;
     fee: number | null;
-    /** 店舗課金オプション ON のとき、登録フォームで住所が必須になる */
+    /** 課金オプション ON のとき、登録フォームで住所が必須になる */
     billingAddressRequired: boolean;
   };
   ad: { available: boolean; fee: number | null };
