@@ -6,6 +6,8 @@
 // 未入金（方式「課金」）クーポンは active: true を渡しても公開されない
 // （承認・入金確認は主催者の操作）。
 // 削除はお客さんの取得記録があるクーポンではできない（409）。
+// 削除は取り消せないため、主催者の確認（confirmed: true）が
+// 無ければ実行しない。
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/firebase-admin';
 import { requireAiEditKey } from '@/lib/event-auth';
@@ -99,6 +101,44 @@ export async function DELETE(
   const { eventId, couponId } = await params;
   const guard = await requireAiEditKey(request, eventId);
   if ('error' in guard) return guard.error;
+
+  const existing = await getCoupon(eventId, couponId);
+  if (!existing) {
+    return NextResponse.json(
+      {
+        error:
+          'そのクーポンは見つかりません。先にクーポン一覧を取得して、idを確認してください。',
+      },
+      { status: 404 },
+    );
+  }
+
+  let body: Record<string, unknown> = {};
+  try {
+    const parsed: unknown = await request.json();
+    if (parsed && typeof parsed === 'object') {
+      body = parsed as Record<string, unknown>;
+    }
+  } catch {
+    // body は任意。確認が無ければ下で止める。
+  }
+  if (body.confirmed !== true) {
+    return NextResponse.json(
+      {
+        error:
+          'クーポンの削除は取り消せないため、主催者の確認が必要です。参加店とタイトルを主催者に提示して確認を取り、confirmed: true を付けて再送してください。',
+        confirmationRequired: true,
+        pendingCoupon: {
+          id: existing.id,
+          exhibitorId: existing.exhibitorId,
+          exhibitorName: existing.exhibitorName,
+          title: existing.title,
+        },
+        summary: `クーポン「${existing.title}」（${existing.exhibitorName}）を削除します`,
+      },
+      { status: 409 },
+    );
+  }
 
   const result = await deleteCoupon(eventId, couponId);
   if (!result.ok) {

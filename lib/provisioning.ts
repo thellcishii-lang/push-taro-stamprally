@@ -12,9 +12,14 @@
 // - パスワードは Auth に渡すだけで、ログ・レコードのどこにも残さない。
 import { authAdmin } from './firebase-admin';
 import {
+  listEventsByOwner,
   propagateCapsToOwnerEvents,
   propagatePortalEnabledToOwnerEvents,
 } from './event-store';
+import {
+  detectOptionActivations,
+  sendOptionCompletionEmails,
+} from './option-apply';
 import { applyProvisionedSmsBalance, sanitizeSmsBalance } from './sms-mirror';
 import {
   applyProvisioningUpdate,
@@ -331,6 +336,41 @@ export async function provisionOrganizer(
           result: 'updated',
           error: 'portal-propagation-error',
         }).catch(() => undefined);
+      }
+    }
+    // オプションが新たに有効化されたら「決済完了」として、契約者と
+    // 運営の両方へ完了メールを送る（lib/option-apply.ts）。
+    // 無効→有効の遷移だけが対象で、既に有効な状態への再送では
+    // 送らない。送信の失敗で更新自体を失敗にはしない。
+    const activations = detectOptionActivations(
+      {
+        billingOptionEnabled: existing!.billingOptionEnabled === true,
+        adsOptionEnabled: existing!.adsOptionEnabled === true,
+      },
+      {
+        billingOptionEnabled:
+          patch.billingOptionEnabled ?? existing!.billingOptionEnabled === true,
+        adsOptionEnabled:
+          patch.adsOptionEnabled ?? existing!.adsOptionEnabled === true,
+      },
+    );
+    if (activations.length > 0) {
+      try {
+        const ownerEvents = existing!.ownerUid
+          ? await listEventsByOwner(existing!.ownerUid)
+          : [];
+        const firstEvent = ownerEvents[0];
+        for (const kind of activations) {
+          await sendOptionCompletionEmails({
+            kind,
+            eventName: firstEvent?.name ?? existing!.companyName,
+            eventId: firstEvent?.id ?? input.contractId,
+            contractId: input.contractId,
+            organizerEmail: existing!.email,
+          });
+        }
+      } catch (error) {
+        console.error('[provisioning] オプション決済完了メールの送信に失敗:', error);
       }
     }
     await logProvisioning({

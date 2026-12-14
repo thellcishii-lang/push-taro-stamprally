@@ -54,6 +54,7 @@ export async function POST(
           '広告の承認は主催者の確認が必要です。広告の内容（広告主・タイトル・本文）を主催者に提示して確認を取り、confirmed: true を付けて再送してください。',
         confirmationRequired: true,
         pendingAd: ad.pending,
+        summary: `広告主「${exhibitor.name}」の広告「${ad.pending.title}」を承認して掲載を開始します`,
       },
       { status: 409 },
     );

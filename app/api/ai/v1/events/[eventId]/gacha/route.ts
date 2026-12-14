@@ -94,6 +94,7 @@ export async function PUT(
         confirmationRequired: true,
         changes,
         proposed: next,
+        summary: changes.join('／'),
       },
       { status: 409 },
     );

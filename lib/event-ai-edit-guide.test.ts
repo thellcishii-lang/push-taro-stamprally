@@ -100,3 +100,39 @@ describe('問い合わせチャットの自動返信エンドポイント', () =
     expect(guide).toContain('推測で答えないでください');
   });
 });
+
+describe('AI編集拡張（S10）のエンドポイントと確認ルール', () => {
+  it('push送信・参加店・店舗課金・参加者画面設定のエンドポイントを案内する', () => {
+    expect(aiEditEndpoints('https://example.com/', 'event-1')).toMatchObject({
+      pushSend: 'https://example.com/api/ai/v1/events/event-1/push/send',
+      pushCampaign:
+        'https://example.com/api/ai/v1/events/event-1/push/{campaignId}',
+      exhibitors: 'https://example.com/api/ai/v1/events/event-1/exhibitors',
+      exhibitor:
+        'https://example.com/api/ai/v1/events/event-1/exhibitors/{exhibitorId}',
+      shopBilling:
+        'https://example.com/api/ai/v1/events/event-1/shop-billings/{exhibitorId}',
+      shopBillingCancel:
+        'https://example.com/api/ai/v1/events/event-1/shop-billings/{exhibitorId}/cancel',
+      visitorSettings:
+        'https://example.com/api/ai/v1/events/event-1/visitor-settings',
+    });
+  });
+
+  it('確認必須操作と人間専用操作を案内し、旧文（即時送信不可・読み取り専用）を残さない', () => {
+    const guide = buildAiEditGuide('https://example.com');
+    expect(guide).toContain('即時送信は POST');
+    expect(guide).toContain('店舗課金の発行（確認必須）');
+    expect(guide).toContain('参加店の取得・登録');
+    expect(guide).toContain('参加者画面設定（visitor-settings）');
+    expect(guide).toContain('チャット設定（');
+    expect(guide).toContain('billing_option_required');
+    expect(guide).toContain(
+      '契約・オプションの申込・変更・解約・支払いと、Stripe のキー登録・接続は主催者本人だけの操作です',
+    );
+    expect(guide).not.toContain('即時送信はできません');
+    expect(guide).not.toContain('店舗課金の状態確認（読み取り専用）');
+    expect(guide).not.toContain('このAPIでは変更できません。サイト設定の GET');
+    expect(guide).not.toContain('取り消しは管理画面でしかできません');
+  });
+});

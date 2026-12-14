@@ -52,6 +52,7 @@ export async function POST(
         error:
           '入金確認は主催者の確認が必要です。広告主・金額・入金日を主催者に提示して確認を取り、confirmed: true を付けて再送してください。',
         confirmationRequired: true,
+        summary: `広告主「${exhibitor.name}」の入金 ${parsed.value.amount.toLocaleString('ja-JP')}円（${parsed.value.paidDate}）を記録します`,
       },
       { status: 409 },
     );

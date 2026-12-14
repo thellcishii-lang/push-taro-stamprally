@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   requireAiEditKey: vi.fn(),
   updateEvent: vi.fn(),
   recordAiEditLog: vi.fn(),
+  findOrganizerByOwnerUid: vi.fn(),
 }));
 
 vi.mock('@/lib/firebase-admin', () => ({ db: {} }));
@@ -19,6 +20,9 @@ vi.mock('@/lib/event-auth', () => ({
 }));
 vi.mock('@/lib/event-store', () => ({
   updateEvent: mocks.updateEvent,
+}));
+vi.mock('@/lib/organizers', () => ({
+  findOrganizerByOwnerUid: mocks.findOrganizerByOwnerUid,
 }));
 vi.mock('@/lib/event-ai-edit', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/event-ai-edit')>()),
@@ -72,6 +76,9 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.updateEvent.mockResolvedValue(undefined);
   mocks.recordAiEditLog.mockResolvedValue(undefined);
+  mocks.findOrganizerByOwnerUid.mockResolvedValue({
+    billingOptionEnabled: false,
+  });
   guardOk();
 });
 
@@ -219,6 +226,78 @@ describe('SEO設定（seo）', () => {
 
   it('seo がオブジェクトでない場合は 400', async () => {
     const response = await PUT(putRequest({ seo: 'text' }), {
+      params: Promise.resolve({ eventId: EVENT_ID }),
+    });
+    expect(response.status).toBe(400);
+    expect(mocks.updateEvent).not.toHaveBeenCalled();
+  });
+});
+
+describe('チャット設定（chat）', () => {
+  it('chat の部分マージで更新でき、他の項目は維持される', async () => {
+    const response = await PUT(
+      putRequest({ chat: { enabled: true, inquiryEnabled: true } }),
+      { params: Promise.resolve({ eventId: EVENT_ID }) },
+    );
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.siteSettings.chat.enabled).toBe(true);
+    expect(body.siteSettings.chat.inquiryEnabled).toBe(true);
+    expect(body.siteSettings.chat.openEnabled).toBe(false);
+    expect(body.summary).toContain('チャット設定を変更しました');
+    expect(mocks.updateEvent).toHaveBeenCalledWith(
+      EVENT_ID,
+      expect.objectContaining({
+        chat: expect.objectContaining({ enabled: true, inquiryEnabled: true }),
+      }),
+    );
+  });
+
+  it('chat を省略したら現在値を維持する', async () => {
+    const response = await PUT(putRequest({ themeColor: '#123abc' }), {
+      params: Promise.resolve({ eventId: EVENT_ID }),
+    });
+    expect(response.status).toBe(200);
+    expect(mocks.updateEvent).toHaveBeenCalledWith(
+      EVENT_ID,
+      expect.objectContaining({ chat: emptySiteChatSettings() }),
+    );
+  });
+
+  it('有料（paid）は課金オプション無効なら billing_option_required で断る', async () => {
+    const response = await PUT(
+      putRequest({
+        chat: { enabled: true, shopMode: 'paid', shopChatPrice: 3000 },
+      }),
+      { params: Promise.resolve({ eventId: EVENT_ID }) },
+    );
+    expect(response.status).toBe(400);
+    const body = await response.json();
+    expect(body.code).toBe('billing_option_required');
+    expect(mocks.updateEvent).not.toHaveBeenCalled();
+  });
+
+  it('有料（paid）は課金オプション有効なら保存できる', async () => {
+    mocks.findOrganizerByOwnerUid.mockResolvedValue({
+      billingOptionEnabled: true,
+    });
+    const response = await PUT(
+      putRequest({
+        chat: { enabled: true, shopMode: 'paid', shopChatPrice: 3000 },
+      }),
+      { params: Promise.resolve({ eventId: EVENT_ID }) },
+    );
+    expect(response.status).toBe(200);
+    expect(mocks.updateEvent).toHaveBeenCalledWith(
+      EVENT_ID,
+      expect.objectContaining({
+        chat: expect.objectContaining({ shopMode: 'paid', shopChatPrice: 3000 }),
+      }),
+    );
+  });
+
+  it('chat がオブジェクトでない場合は 400', async () => {
+    const response = await PUT(putRequest({ chat: 'text' }), {
       params: Promise.resolve({ eventId: EVENT_ID }),
     });
     expect(response.status).toBe(400);
