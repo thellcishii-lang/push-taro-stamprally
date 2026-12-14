@@ -27,6 +27,8 @@ function eventWith(status: EventConfig['status']): EventConfig {
     rankingMinReviews: 3,
     reviewCategories: ['味', '接客', '雰囲気', '盛り付け'],
     links: [],
+    appIconUrl: null,
+    bandDisplayName: null,
     siteDescription: '',
     gourmetDefinition: '',
     heroImageUrl: null,

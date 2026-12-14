@@ -200,6 +200,26 @@ export interface EventConfig {
    */
   links: EventLink[];
   /**
+   * ホーム画面アイコンの画像 URL（主催者が設定画面で設定する）。
+   * 参加者がこのラリーのページをスマホのホーム画面に追加した
+   * ときに出るアイコン。未設定は null で、その場合は全ラリー
+   * 共通の既定アイコン（/icon-192x192.png 等）になる。manifest
+   * （app/api/manifest/event/[eventId]）と apple-touch-icon
+   * （参加者画面が差し込む）がこの URL を指す。
+   * 導入前に作られたラリーには項目自体が無いため、読み取り時は
+   * null（未設定）に倒す。
+   */
+  appIconUrl: string | null;
+  /**
+   * 参加者トップの表示名（主催者が設定画面で設定する）。参加者画面の
+   * 帯に出る名前で、未設定は null、その場合はラリー名が出る。
+   * 翻訳はせず、設定した文句をそのまま出す。長さ上限は
+   * MAX_BAND_DISPLAY_NAME_LENGTH。
+   * 導入前に作られたラリーには項目自体が無いため、読み取り時は
+   * null（未設定）に倒す。
+   */
+  bandDisplayName: string | null;
+  /**
    * 特設サイト（本家上の公開ページ）の紹介文（最大300字）。主催者が
    * 特設サイト編集画面で設定し、ヒーローに表示される。未設定は空文字。
    * 導入前に作られたプロジェクトには項目自体が無いため、読み取り時は
@@ -600,6 +620,95 @@ export function parseEventLinks(value: unknown): EventLink[] {
     }
   }
   return links;
+}
+
+/** ホーム画面アイコン URL の長さ上限（文字数）。 */
+export const MAX_APP_ICON_URL_LENGTH = 2048;
+
+/**
+ * 保存済みのホーム画面アイコン URL を防御的に読む（読み取り用。
+ * throw しない）。未設定・項目が無い旧ラリー・不正な値は
+ * null（未設定＝既定アイコン）に倒す。
+ */
+export function parseAppIconUrl(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const url = value.trim();
+  if (!url || !isHttpsUrl(url) || url.length > MAX_APP_ICON_URL_LENGTH) {
+    return null;
+  }
+  return url;
+}
+
+/**
+ * ホーム画面アイコン URL の入力を検証して正規化する（書き込み用）。
+ * 未指定・null・空文字は null（未設定＝既定アイコンに戻す）。
+ * https 以外や長すぎる URL は throw。
+ */
+export function normalizeAppIconUrl(input: unknown): string | null {
+  if (input === undefined || input === null) return null;
+  if (typeof input !== 'string') {
+    throw new Error('アイコン画像のURL形式が不正です');
+  }
+  const url = input.trim();
+  if (!url) return null;
+  if (!isHttpsUrl(url) || url.length > MAX_APP_ICON_URL_LENGTH) {
+    throw new Error('アイコン画像のURLが不正です');
+  }
+  return url;
+}
+
+/** 参加者トップの表示名の長さ上限（文字数）。短い1行を想定する。 */
+export const MAX_BAND_DISPLAY_NAME_LENGTH = 60;
+
+/** 表示名を1行に整える（改行は空白に寄せる）。 */
+function toBandDisplayNameLine(value: string): string {
+  return value.replace(/\s*[\r\n]+\s*/g, ' ').trim();
+}
+
+/**
+ * 保存済みの表示名を防御的に読む（読み取り用。throw しない）。
+ * 未設定・項目が無い旧ラリー・空・長さ上限を超える値は
+ * null（未設定＝帯にはラリー名が出る）に倒す。
+ */
+export function parseBandDisplayName(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const name = toBandDisplayNameLine(value);
+  if (!name || name.length > MAX_BAND_DISPLAY_NAME_LENGTH) return null;
+  return name;
+}
+
+/**
+ * 表示名の入力を検証して正規化する（書き込み用）。
+ * 未指定・null・空文字は null（未設定＝ラリー名表示に戻す）。
+ * 文字列以外と長さ上限を超える名前は throw。
+ */
+export function normalizeBandDisplayName(input: unknown): string | null {
+  if (input === undefined || input === null) return null;
+  if (typeof input !== 'string') {
+    throw new Error('表示名の形式が不正です');
+  }
+  const name = toBandDisplayNameLine(input);
+  if (!name) return null;
+  if (name.length > MAX_BAND_DISPLAY_NAME_LENGTH) {
+    throw new Error(
+      `表示名は${MAX_BAND_DISPLAY_NAME_LENGTH}文字以内で入力してください`,
+    );
+  }
+  return name;
+}
+
+/**
+ * 帯に出す名前を決める。表示名が設定されていればそれ、無ければ
+ * ラリー名。帯が空になることはない（表示名の未設定は
+ * ラリー名へのフォールバックで、帯自体は消えない）。
+ */
+export function resolveBandDisplayName(
+  bandDisplayName: string | null | undefined,
+  projectName: string,
+): string {
+  const name =
+    typeof bandDisplayName === 'string' ? bandDisplayName.trim() : '';
+  return name || projectName;
 }
 
 /**

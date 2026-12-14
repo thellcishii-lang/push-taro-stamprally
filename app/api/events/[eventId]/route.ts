@@ -63,6 +63,10 @@ const EDITABLE_FIELDS: Array<keyof UpdateEventInput> = [
   'loginBonusEnabled',
   'loginBonusDays',
   'links',
+  // 参加者画面設定（ホーム画面アイコン・帯の表示名）。保存先は
+  // 設定画面で、部分更新で受ける。検証・正規化は updateEvent 側。
+  'appIconUrl',
+  'bandDisplayName',
   // 広告設定（ON/OFF・枠数・料金）。保存先は広告管理画面で、
   // 特設サイト設定の全置換保存とは分けて部分更新で受ける。
   'adsEnabled',

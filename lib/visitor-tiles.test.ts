@@ -1,0 +1,151 @@
+// lib/visitor-tiles.test.ts
+// 参加者画面タイル列の組み立て（表示条件・並び順・補助行）と
+// アコーディオン開閉の検証。
+import { describe, expect, it } from 'vitest';
+import {
+  buildVisitorTiles,
+  toggleTileSection,
+  type VisitorTileInput,
+} from './visitor-tiles';
+
+const BASE: VisitorTileInput = {
+  eventId: 'event-1',
+  memberVisible: false,
+  hasStampCard: false,
+  stampRemaining: 0,
+  myClaimsCount: 0,
+  couponsCount: 0,
+  noticesCount: 0,
+  reviewableShopsCount: 0,
+  loginBonusEnabled: false,
+  loginBonusCountInCycle: 0,
+  loginBonusGoalDays: 7,
+  infoPdfsCount: 0,
+  linksCount: 0,
+  adsEnabled: false,
+  admissionQrEnabled: false,
+  admissionQrStored: false,
+};
+
+function ids(input: Partial<VisitorTileInput>): string[] {
+  return buildVisitorTiles({ ...BASE, ...input }).map((tile) => tile.id);
+}
+
+describe('buildVisitorTiles', () => {
+  it('何も無い登録前は言語タイルだけ', () => {
+    expect(ids({})).toEqual(['language']);
+  });
+
+  it('登録前でも案内PDF・リンク・広告は出る', () => {
+    expect(ids({ infoPdfsCount: 2, linksCount: 1, adsEnabled: true })).toEqual([
+      'pdf',
+      'links',
+      'ads',
+      'language',
+    ]);
+  });
+
+  it('会員向けタイルは memberVisible のときだけ出る', () => {
+    const data = {
+      hasStampCard: true,
+      myClaimsCount: 1,
+      couponsCount: 3,
+      noticesCount: 2,
+      reviewableShopsCount: 1,
+      loginBonusEnabled: true,
+      admissionQrEnabled: true,
+    };
+    expect(ids(data)).toEqual(['language']);
+    expect(ids({ ...data, memberVisible: true })).toEqual([
+      'stamps',
+      'my-coupons',
+      'catalog',
+      'notices',
+      'reviews',
+      'login-bonus',
+      'qr',
+      'language',
+    ]);
+  });
+
+  it('件数が0のセクションは出ない', () => {
+    expect(
+      ids({ memberVisible: true, hasStampCard: false, couponsCount: 0 }),
+    ).toEqual(['language']);
+  });
+
+  it('広告タイルは遷移先つきのリンクタイル', () => {
+    const tiles = buildVisitorTiles({ ...BASE, adsEnabled: true });
+    const ads = tiles.find((tile) => tile.id === 'ads');
+    expect(ads?.kind).toBe('link');
+    expect(ads?.href).toBe('/e/event-1/ads');
+  });
+
+  it('補助行: 件数・スタンプ残り・QR保存状態が入る', () => {
+    const tiles = buildVisitorTiles({
+      ...BASE,
+      memberVisible: true,
+      hasStampCard: true,
+      stampRemaining: 2,
+      myClaimsCount: 4,
+      admissionQrEnabled: true,
+      admissionQrStored: true,
+    });
+    expect(tiles.find((t) => t.id === 'stamps')?.meta).toEqual({
+      type: 'stamps',
+      remaining: 2,
+    });
+    expect(tiles.find((t) => t.id === 'my-coupons')?.meta).toEqual({
+      type: 'count',
+      count: 4,
+    });
+    expect(tiles.find((t) => t.id === 'qr')?.meta).toEqual({
+      type: 'qrStored',
+      stored: true,
+    });
+  });
+
+  it('全条件が揃ったときの並び順', () => {
+    expect(
+      ids({
+        memberVisible: true,
+        hasStampCard: true,
+        myClaimsCount: 1,
+        couponsCount: 1,
+        noticesCount: 1,
+        reviewableShopsCount: 1,
+        loginBonusEnabled: true,
+        infoPdfsCount: 1,
+        linksCount: 1,
+        adsEnabled: true,
+        admissionQrEnabled: true,
+      }),
+    ).toEqual([
+      'stamps',
+      'my-coupons',
+      'catalog',
+      'notices',
+      'reviews',
+      'login-bonus',
+      'pdf',
+      'links',
+      'ads',
+      'qr',
+      'language',
+    ]);
+  });
+});
+
+describe('toggleTileSection', () => {
+  it('閉じている状態で押すと開く', () => {
+    expect(toggleTileSection(null, 'stamps')).toBe('stamps');
+  });
+
+  it('開いているタイルをもう一度押すと閉じる', () => {
+    expect(toggleTileSection('stamps', 'stamps')).toBeNull();
+  });
+
+  it('別のタイルを押すと開くタイルが切り替わる（同時に1つだけ）', () => {
+    expect(toggleTileSection('stamps', 'notices')).toBe('notices');
+  });
+});

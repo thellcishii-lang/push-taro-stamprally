@@ -21,6 +21,8 @@ import {
   EVENT_SUBCOLLECTIONS,
   isValidRankingMinReviews,
   isValidStampGoalCount,
+  normalizeAppIconUrl,
+  normalizeBandDisplayName,
   normalizeEventLinks,
   normalizeReviewCategories,
   normalizeStampBenefitText,
@@ -28,6 +30,8 @@ import {
   normalizeStampRewardType,
   normalizeTopPlacementEnabled,
   normalizeTopPlacementPrice,
+  parseAppIconUrl,
+  parseBandDisplayName,
   parseEventLinks,
   parseRankingMinReviews,
   parseReviewCategories,
@@ -141,6 +145,10 @@ function toEventConfig(id: string, data: FirebaseFirestore.DocumentData): EventC
     reviewCategories: parseReviewCategories(data.reviewCategories),
     // 主催者リンクは導入前のイベントには項目自体が無い
     links: parseEventLinks(data.links),
+    // ホーム画面アイコンと参加者トップの表示名も導入前のラリーには
+    // 項目自体が無いため未設定（null）に倒す
+    appIconUrl: parseAppIconUrl(data.appIconUrl),
+    bandDisplayName: parseBandDisplayName(data.bandDisplayName),
     // 特設サイトの表示内容も導入前のイベントには項目自体が無いため既定値に倒す
     ...parseSiteSettings(data),
     // 法務ページも導入前のイベントには項目自体が無いため未設定（null）に倒す
@@ -276,6 +284,9 @@ export async function createEvent(input: CreateEventInput): Promise<EventConfig>
     rankingMinReviews: input.rankingMinReviews ?? DEFAULT_RANKING_MIN_REVIEWS,
     reviewCategories: normalizeReviewCategories(input.reviewCategories),
     links: normalizeEventLinks(input.links),
+    // ホーム画面アイコンと表示名も作成時点では未設定（設定画面で後から設定する）
+    appIconUrl: null,
+    bandDisplayName: null,
     // 特設サイトの表示内容は作成時点では未設定（編集画面で後から設定する）
     siteDescription: '',
     gourmetDefinition: '',
@@ -528,6 +539,8 @@ export type UpdateEventInput = Partial<
     | 'rankingMinReviews'
     | 'reviewCategories'
     | 'links'
+    | 'appIconUrl'
+    | 'bandDisplayName'
     | 'siteDescription'
     | 'gourmetDefinition'
     | 'heroImageUrl'
@@ -664,6 +677,16 @@ export async function updateEvent(
   // 主催者リンクは検証してから正規化した形で保存する
   const links =
     patch.links !== undefined ? normalizeEventLinks(patch.links) : undefined;
+  // ホーム画面アイコンと参加者トップの表示名も検証・正規化してから
+  // 保存する（null・空は未設定に戻す）
+  const appIconUrl =
+    patch.appIconUrl !== undefined
+      ? normalizeAppIconUrl(patch.appIconUrl)
+      : undefined;
+  const bandDisplayName =
+    patch.bandDisplayName !== undefined
+      ? normalizeBandDisplayName(patch.bandDisplayName)
+      : undefined;
   // 特設サイトの表示内容も検証・正規化してから保存する
   const siteDescription =
     patch.siteDescription !== undefined
@@ -810,6 +833,8 @@ export async function updateEvent(
       ...(stampRewardUseUntil !== undefined ? { stampRewardUseUntil } : {}),
       ...(reviewCategories !== undefined ? { reviewCategories } : {}),
       ...(links !== undefined ? { links } : {}),
+      ...(appIconUrl !== undefined ? { appIconUrl } : {}),
+      ...(bandDisplayName !== undefined ? { bandDisplayName } : {}),
       ...(siteDescription !== undefined ? { siteDescription } : {}),
       ...(gourmetDefinition !== undefined ? { gourmetDefinition } : {}),
       ...(heroImageUrl !== undefined ? { heroImageUrl } : {}),
