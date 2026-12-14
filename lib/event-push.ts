@@ -333,6 +333,24 @@ export async function cancelCampaign(
   return { ...campaign, status: 'cancelled' };
 }
 
+/**
+ * 下書き・取消済みの配信をドキュメントごと削除する。
+ * 送信済み（sent / sending）は履歴として残すため削除できない。
+ * 予約中は先に取り消してから削除する（呼び出し側で状態を見て分ける）。
+ */
+export async function deleteCampaign(
+  eventId: string,
+  campaignId: string,
+): Promise<EventCampaign> {
+  const campaign = await getCampaign(eventId, campaignId);
+  if (!campaign) throw new Error('配信が見つかりません');
+  if (campaign.status !== 'draft' && campaign.status !== 'cancelled') {
+    throw new Error('下書き・取消済みの配信だけを削除できます');
+  }
+  await campaignsRef(eventId).doc(campaignId).delete();
+  return campaign;
+}
+
 export interface LocalizedCampaignText {
   locale: Locale;
   title: string;

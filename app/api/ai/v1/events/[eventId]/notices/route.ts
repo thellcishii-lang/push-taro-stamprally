@@ -4,7 +4,7 @@
 // （siteNotes: タイトル＋本文の組、最大5件）で、ID を持たないため、
 // AI向けには並び順の番号（0始まり）を id として返す。
 // 保存は管理画面と同じ検証（normalizeSiteNotes）を通して
-// updateEvent で行う。削除は v1 では扱わない（管理画面だけ）。
+// updateEvent で行う。削除は [noticeId] 側の DELETE（主催者確認必須）。
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/firebase-admin';
 import { requireAiEditKey } from '@/lib/event-auth';

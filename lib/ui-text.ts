@@ -7021,6 +7021,67 @@ export const ADMIN_TEXT = {
     zh: '申请',
     ko: '신청하기',
   },
+  // 要確認: オプション申込の確認画面の文言（料金・期間・返金方針）
+  optionConfirmTitle: {
+    ja: 'お申し込みの確認',
+    en: 'Confirm your application',
+    zh: '确认申请',
+    ko: '신청 확인',
+  },
+  optionConfirmPrice: {
+    ja: '料金：月額 {priceExcl}（税別）／ {amountCharged}（税込）',
+    en: 'Price: {priceExcl} / month (excl. tax) / {amountCharged} (incl. tax)',
+    zh: '费用：每月 {priceExcl}（未含税）／ {amountCharged}（含税）',
+    ko: '요금: 월 {priceExcl}(세금 별도) / {amountCharged}(세금 포함)',
+  },
+  optionConfirmPeriod: {
+    ja: '期間：決済完了後、解約するまで月額で継続します',
+    en: 'Period: monthly, continuing from payment completion until cancellation',
+    zh: '期间：付款完成后按月持续，直至取消',
+    ko: '기간: 결제 완료 후 해지할 때까지 월 단위로 계속됩니다',
+  },
+  optionConfirmNoRefund: {
+    ja: '返金：お申し込み後の返金はできません',
+    en: 'Refunds: no refunds after applying',
+    zh: '退款：申请后不可退款',
+    ko: '환불: 신청 후에는 환불할 수 없습니다',
+  },
+  optionConfirmAgree: {
+    ja: '「申し込む」を押すと、上記の条件に同意したものとみなします。',
+    en: 'By pressing "Apply", you agree to the terms above.',
+    zh: '点击“申请”即视为同意上述条件。',
+    ko: '"신청하기"를 누르면 위 조건에 동의한 것으로 간주합니다.',
+  },
+  optionConfirmProceedNote: {
+    ja: '申し込むと申込が記録され受付メールが送信されます。その後、契約ページが開きますので、そちらで決済を完了してください。',
+    en: 'Applying records your application and sends a confirmation email. The contract page then opens; please complete payment there.',
+    zh: '申请后将记录申请并发送受理邮件。随后会打开合同页面，请在那里完成付款。',
+    ko: '신청하면 신청이 기록되고 접수 메일이 전송됩니다. 이후 계약 페이지가 열리니 그곳에서 결제를 완료해 주세요.',
+  },
+  optionConfirmCancel: {
+    ja: 'キャンセル',
+    en: 'Cancel',
+    zh: '取消',
+    ko: '취소',
+  },
+  optionConfirmSubmit: {
+    ja: '申し込む',
+    en: 'Apply',
+    zh: '申请',
+    ko: '신청하기',
+  },
+  optionConfirmSubmitting: {
+    ja: '申し込み中…',
+    en: 'Applying…',
+    zh: '申请中…',
+    ko: '신청 중…',
+  },
+  optionConfirmError: {
+    ja: '申し込みに失敗しました。時間をおいて再度お試しください。',
+    en: 'The application failed. Please try again later.',
+    zh: '申请失败。请稍后再试。',
+    ko: '신청에 실패했습니다. 잠시 후 다시 시도해 주세요.',
+  },
   navAiSettings: {
     ja: 'AI設定',
     en: 'AI settings',

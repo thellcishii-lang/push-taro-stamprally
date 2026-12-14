@@ -211,8 +211,8 @@ export function pickAiSiteSettings(source: SiteSettings): SiteSettings {
     themeColor: source.themeColor,
     siteNotes: source.siteNotes,
     topBlocks: source.topBlocks,
-    // チャット設定は読み取りだけ出す（変更は管理画面のチャット設定だけ。
-    // AI編集での変更は後段の拡張で扱う）。
+    // チャット設定も出す（変更はサイト設定 PUT の chat 部分マージで
+    // 行う。有料化は課金オプション契約が前提）。
     chat: source.chat,
   };
 }

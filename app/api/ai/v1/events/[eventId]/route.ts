@@ -56,6 +56,11 @@ export async function GET(
       gachaPrizes: event.gachaPrizes,
     },
     siteSettings: pickAiSiteSettings(event),
+    // 参加者画面設定（/visitor-settings で読み書きする）。
+    visitorSettings: {
+      bandDisplayName: event.bandDisplayName,
+      appIconUrl: event.appIconUrl,
+    },
     counts: {
       exhibitors: exhibitors.length,
       advertisers: exhibitors.filter((e) => e.kind === 'advertiser').length,

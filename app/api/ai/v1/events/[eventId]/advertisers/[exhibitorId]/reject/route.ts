@@ -53,6 +53,7 @@ export async function POST(
           '広告の却下は主催者の確認が必要です。対象の広告（広告主・タイトル）を主催者に提示して確認を取り、confirmed: true を付けて再送してください。',
         confirmationRequired: true,
         pendingAd: ad.pending,
+        summary: `広告主「${exhibitor.name}」の広告「${ad.pending.title}」を却下します`,
       },
       { status: 409 },
     );
