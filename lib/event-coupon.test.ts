@@ -310,6 +310,8 @@ describe('findCheckpointNumberConflict（番号の重複）', () => {
     gpsCheck: false,
     velocityCheck: false,
     couponPaid: false,
+      chatComment: '',
+    chatIconUrl: null,
   };
   it('他のチェックポイントが同じ番号を持てば重複', () => {
     const conflict = findCheckpointNumberConflict([base], 'cp-b', 2);

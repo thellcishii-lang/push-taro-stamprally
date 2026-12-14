@@ -12,12 +12,14 @@ import { NextResponse } from 'next/server';
 import { requireEventOwner } from '@/lib/event-auth';
 import { updateEvent } from '@/lib/event-store';
 import { isAdsActionAllowed, resolveAdsOptionEnabled } from '@/lib/event-ads';
+import { findOrganizerByOwnerUid } from '@/lib/organizers';
 import {
   normalizeGourmetDefinition,
   normalizeHeroImageUrl,
   normalizeSiteDescription,
   normalizeSiteIconUrl,
   normalizeSiteBlocks,
+  normalizeSiteChatSettings,
   normalizeSiteNotes,
   normalizeThemeColor,
   normalizeTopVisual,
@@ -71,6 +73,7 @@ function currentSettings(event: {
   themeColor: string | null;
   siteNotes: SiteSettings['siteNotes'];
   topBlocks: SiteSettings['topBlocks'];
+  chat: SiteSettings['chat'];
   topPlacementEnabled: boolean;
   topPlacementPrice: number | null;
   adsEnabled: boolean;
@@ -89,6 +92,7 @@ function currentSettings(event: {
     themeColor: event.themeColor,
     siteNotes: event.siteNotes,
     topBlocks: event.topBlocks,
+    chat: normalizeSiteChatSettings(event.chat),
     topPlacementEnabled: event.topPlacementEnabled,
     topPlacementPrice: event.topPlacementPrice,
     adsEnabled: event.adsEnabled,
@@ -142,6 +146,13 @@ export async function PUT(
       themeColor: normalizeThemeColor(body.themeColor),
       siteNotes: normalizeSiteNotes(body.siteNotes),
       topBlocks: normalizeSiteBlocks(body.topBlocks),
+      // チャット設定の保存口はチャット設定専用 API。ここでは省略時に
+      // 現在値を保持し、送られた場合だけ検証して反映する（特設サイト
+      // 編集の保存でチャット設定が消えないようにする）。
+      chat:
+        body.chat === undefined
+          ? normalizeSiteChatSettings(guard.event.chat)
+          : normalizeSiteChatSettings(body.chat),
       topPlacementEnabled: normalizeTopPlacementEnabled(
         body.topPlacementEnabled,
       ),
@@ -199,6 +210,22 @@ export async function PUT(
       { error: '広告を有効にするには、広告オプションの契約が必要です' },
       { status: 403 },
     );
+  }
+
+  // チャットを有料にするには課金オプション契約が前提（チャット設定
+  // 専用 API と同じ二重防御。既に有料の設定はそのまま保持できる）。
+  if (settings.chat.shopMode === 'paid') {
+    const organizer = await findOrganizerByOwnerUid(guard.event.ownerUid);
+    if (!organizer?.billingOptionEnabled) {
+      return NextResponse.json(
+        {
+          error:
+            '参加店チャットを有料にするには、課金オプションの契約が必要です',
+          code: 'billing_option_required',
+        },
+        { status: 400 },
+      );
+    }
   }
 
   try {

@@ -8,7 +8,12 @@
 //   15分間隔のスケジューラがプロジェクト単独で拾って実行する前提の判定関数を用意する。
 
 import type { Locale } from './i18n';
-import type { SiteBlock, SiteNote, SiteTopVisual } from './event-site';
+import type {
+  SiteBlock,
+  SiteChatSettings,
+  SiteNote,
+  SiteTopVisual,
+} from './event-site';
 import type { SiteLegalFaqItem, SiteLegalTokusho } from './event-site-legal';
 import type { CustomDomainStatus } from './custom-domain';
 
@@ -85,7 +90,7 @@ export const DEFAULT_COUPON_SETTINGS: CouponSettings = {
 };
 
 /**
- * 主催者リンク（最大3件）。来場者画面にタイトル付きカードで表示される。
+ * 主催者リンク（最大3件）。参加者画面にタイトル付きカードで表示される。
  * プロジェクトドキュメントの links フィールドに配列で持つ。
  * タイトルは主催者が書いた原文のまま表示する（案内PDFのタイトルと同じ扱い、
  * 自動翻訳しない）。
@@ -114,9 +119,9 @@ export interface EventConfig {
   defaultLocale: Locale;
   /**
    * 入場用QRの取り込みを有効にするか（主催者が設定。既定オフ）。
-   * オンにすると、来場者が主催者側の既存システム（事前登録・チケット等）から
+   * オンにすると、参加者が主催者側の既存システム（事前登録・チケット等）から
    * 受け取った入場用QRを自分の画面で読み込んで購読者レコードに保存し、
-   * 入場時に表示できる。オフの間は来場者画面に何も出ず、保存もできない。
+   * 入場時に表示できる。オフの間は参加者画面に何も出ず、保存もできない。
    */
   admissionQrEnabled: boolean;
   /**
@@ -184,7 +189,7 @@ export interface EventConfig {
   rankingMinReviews: number;
   /**
    * レビューの項目別評価の項目名（1〜REVIEW_CATEGORY_MAX_COUNT 件）。
-   * 主催者がプロジェクトごとに内容と数を変えられる。お客さんの書き込み
+   * 主催者がプロジェクトごとに内容と数を変えられる。参加者の書き込み
    * フォームはこの項目で星を付け、投稿されたレビューには投稿時点の
    * 項目名がスナップショットとして残る（後から設定を変えても過去の
    * レビューの表示は変わらない。実体は lib/event-review.ts）。
@@ -193,9 +198,9 @@ export interface EventConfig {
    */
   reviewCategories: string[];
   /**
-   * 主催者リンク（最大 MAX_EVENT_LINKS 件）。設定画面で登録し、来場者画面に
+   * 主催者リンク（最大 MAX_EVENT_LINKS 件）。設定画面で登録し、参加者画面に
    * タイトル付きで表示する（案内PDFと同じく登録前でも見える位置）。
-   * 未登録なら空配列で、来場者画面には何も出ない。
+   * 未登録なら空配列で、参加者画面には何も出ない。
    * 導入前に作られたプロジェクトには項目自体が無いため、読み取り時は空配列に倒す。
    */
   links: EventLink[];
@@ -271,10 +276,17 @@ export interface EventConfig {
    */
   topBlocks: SiteBlock[];
   /**
+   * チャット（問い合わせチャット／オープンチャット）の設定。
+   * 主催者が特設サイト編集のチャット設定で切り替える。導入前の
+   * ラリーには項目自体が無いため、読み取り時は全オフの
+   * 既定値に倒す（検証・正規化は lib/event-site.ts）。
+   */
+  chat: SiteChatSettings;
+  /**
    * 特設サイトの法務ページ: 利用規約の文面。主催者が特設サイト編集画面の
    * 「法務ページ」で確認・編集する。未設定は null で、その間は本家が
    * デフォルト文で表示する（編集画面には lib/event-site-legal.ts の
-   * デフォルト文を初期値として出す）。導入前に作られたプロジェクトには
+   * デフォルト文を初期値として出す）。導入前に作られたラリーには
    * 項目自体が無いため、読み取り時は null に倒す
    * （検証・正規化は lib/event-site-legal.ts）。
    */
@@ -340,7 +352,7 @@ export interface EventConfig {
   topPlacementPrice: number | null;
   /**
    * 毎日ログインボーナスを有効にするか。主催者がプロジェクト設定で
-   * 設定する。既定オフ。オンの間、来場者は来場者画面で毎日1回
+   * 設定する。既定オフ。オンの間、参加者は参加者画面で毎日1回
    * チェックインでき、連続 loginBonusDays 日で「好きな店で使える」
    * ログインボーナスクーポンが発行される（実体は lib/event-login.ts）。
    * 導入前に作られたプロジェクトには項目自体が無いため、読み取り時は
@@ -379,10 +391,10 @@ export interface EventConfig {
   adsPrice: number | null;
   /**
    * 公開の広告申込フォーム（/e/{eventId}/ad-apply）を出すかどうか。
-   * 管理人が広告管理画面で設定する。既定は出す（導入前のプロジェクトは
+   * 主催者が広告管理画面で設定する。既定は出す（導入前のプロジェクトは
    * 広告が有効な間は申込を受け付けていたため、項目が無い間はオンに倒す）。
    * オフの間は申込フォームと申込APIの両方が止まる（掲載中の広告と
-   * 管理人発行の広告主登録には影響しない）。
+   * 主催者発行の広告主登録には影響しない）。
    */
   adsApplicationEnabled: boolean;
   /**

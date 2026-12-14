@@ -5,7 +5,7 @@ service firebase.storage {
     // アップロード先パスには主催者の uid が入る（organizers/{uid}/events/...）。
     // ルールはパス内の uid とログイン uid の一致だけで書き込みを判定する。
     // Firestore 参照（get）はこのプロジェクトで機能しなかったため使わない。
-    // 読み取りはどちらも公開（登録前の来場者もカードから開く）。
+    // 読み取りはどちらも公開（登録前の参加者もカードから開く）。
     // 削除はサーバー（Admin SDK）経由のみ。クライアントからの delete は許可しない。
     match /organizers/{uid}/events/{eventId}/info-pdfs/{fileName} {
       allow read: if true;
@@ -44,6 +44,13 @@ service firebase.storage {
     match /events/{eventId}/shop-photos/{exhibitorId}/{fileName} {
       allow read: if true;
     }
+    // チャットの画像メッセージ（events/{eventId}/chat-images/...）:
+    // アップロードは API 経由で Admin SDK が行うため、クライアント
+    // からの書き込みは許可しない。チャット画面で表示するため、
+    // 読み取りは公開する。
+    match /events/{eventId}/chat-images/{fileName} {
+      allow read: if true;
+    }
     // 特設サイトのヒーロー画像（events/{eventId}/site-images/...）:
     // 店舗写真と同じ扱い。アップロードは API 経由で Admin SDK が
     // 行うため、クライアントからの書き込みは許可しない。
@@ -54,7 +61,7 @@ service firebase.storage {
     // 投稿写真（events/{eventId}/social-photos/...）:
     // Instagram 投稿キュー用の写真。アップロードは API 経由で
     // Admin SDK が行うため、クライアントからの書き込みは許可しない。
-    // 管理人の Muse が投稿に使うため、読み取りは公開する。
+    // 主催者の Muse が投稿に使うため、読み取りは公開する。
     match /events/{eventId}/social-photos/{fileName} {
       allow read: if true;
     }

@@ -26,7 +26,7 @@ vi.mock('@/lib/event-ai-edit', async (importOriginal) => ({
 }));
 
 import { GET, PUT } from './route';
-import type { SiteSettings } from '@/lib/event-site';
+import { emptySiteChatSettings, type SiteSettings } from '@/lib/event-site';
 
 const EVENT_ID = 'event-1';
 
@@ -39,6 +39,7 @@ const EMPTY_SITE: SiteSettings = {
   themeColor: null,
   siteNotes: [],
   topBlocks: [],
+  chat: emptySiteChatSettings(),
 };
 
 function guardOk() {

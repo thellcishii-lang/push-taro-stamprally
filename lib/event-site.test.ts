@@ -21,6 +21,11 @@ import {
   parseThemeColor,
   parseSiteSettings,
   parseTopVisual,
+  appChatVisible,
+  chatAnyFunctionOn,
+  emptySiteChatSettings,
+  normalizeSiteChatSettings,
+  siteChatVisible,
   siteImageStoragePath,
 } from './event-site';
 
@@ -230,6 +235,7 @@ describe('parseSiteSettings', () => {
       themeColor: null,
       siteNotes: [],
       topBlocks: [],
+      chat: emptySiteChatSettings(),
     });
     expect(parseSiteSettings({})).toEqual({
       siteDescription: '',
@@ -240,6 +246,7 @@ describe('parseSiteSettings', () => {
       themeColor: null,
       siteNotes: [],
       topBlocks: [],
+      chat: emptySiteChatSettings(),
     });
   });
 
@@ -270,7 +277,86 @@ describe('parseSiteSettings', () => {
       themeColor: '#dd5e22',
       siteNotes: [{ title: '題', body: '本文' }],
       topBlocks: [{ type: 'text', text: 'トップの説明' }],
+      chat: emptySiteChatSettings(),
     });
+  });
+
+  it('reads stored chat settings and falls back to off on broken values', () => {
+    expect(
+      parseSiteSettings({
+        chat: {
+          enabled: true,
+          displayApp: true,
+          inquiryEnabled: true,
+          shopMode: 'paid',
+          shopChatPrice: 3000,
+          organizerComment: ' よろしくお願いします ',
+        },
+      }).chat,
+    ).toEqual({
+      ...emptySiteChatSettings(),
+      enabled: true,
+      displayApp: true,
+      inquiryEnabled: true,
+      shopMode: 'paid',
+      shopChatPrice: 3000,
+      organizerComment: 'よろしくお願いします',
+    });
+    expect(parseSiteSettings({ chat: 'broken' }).chat).toEqual(
+      emptySiteChatSettings(),
+    );
+    expect(
+      parseSiteSettings({ chat: { shopMode: 'bogus', shopChatPrice: 10 } })
+        .chat,
+    ).toEqual(emptySiteChatSettings());
+  });
+});
+
+describe('normalizeSiteChatSettings（チャット設定の保存時検証）', () => {
+  it('未指定は全オフ', () => {
+    expect(normalizeSiteChatSettings(undefined)).toEqual(
+      emptySiteChatSettings(),
+    );
+    expect(normalizeSiteChatSettings(null)).toEqual(emptySiteChatSettings());
+  });
+
+  it('paid は金額必須で、金額の範囲も検証する', () => {
+    expect(() =>
+      normalizeSiteChatSettings({ shopMode: 'paid' }),
+    ).toThrow('有料チャットの金額を入力してください');
+    expect(() =>
+      normalizeSiteChatSettings({ shopMode: 'paid', shopChatPrice: 10 }),
+    ).toThrow('チャットの金額は50円〜1000000円の整数で指定してください');
+    expect(
+      normalizeSiteChatSettings({ shopMode: 'paid', shopChatPrice: 3000 })
+        .shopChatPrice,
+    ).toBe(3000);
+  });
+
+  it('不正な shopMode・boolean でないトグルはエラー', () => {
+    expect(() => normalizeSiteChatSettings({ shopMode: 'x' })).toThrow(
+      '参加店チャットの設定が不正です',
+    );
+    expect(() => normalizeSiteChatSettings({ enabled: 'yes' })).toThrow(
+      'チャットのオンオフの形式が不正です',
+    );
+  });
+
+  it('表示判定: マスター＋表示＋機能のどれか', () => {
+    const base = {
+      ...emptySiteChatSettings(),
+      enabled: true,
+      displaySite: true,
+      displayApp: true,
+    };
+    expect(siteChatVisible(base)).toBe(false);
+    expect(appChatVisible(base)).toBe(false);
+    expect(siteChatVisible({ ...base, inquiryEnabled: true })).toBe(true);
+    expect(appChatVisible({ ...base, openEnabled: true })).toBe(true);
+    expect(siteChatVisible({ ...base, displaySite: false, inquiryEnabled: true })).toBe(false);
+    expect(appChatVisible({ ...base, enabled: false, inquiryEnabled: true })).toBe(false);
+    expect(chatAnyFunctionOn({ ...base, shopMode: 'free' })).toBe(true);
+    expect(chatAnyFunctionOn({ ...base, organizerShopEnabled: true })).toBe(true);
   });
 });
 

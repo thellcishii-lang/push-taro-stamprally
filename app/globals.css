@@ -59,6 +59,40 @@
   }
 }
 
+/*
+ * 主催者チャット画面（app/event-admin/[eventId]/chat）の2カラム。
+ * 左=連絡用（トーク一覧⇄会話）、右=オープンチャット管理で、左右は
+ * 同じ幅。高さは画面いっぱいに近く取り、各カラムの中だけがスクロール
+ * する。狭い画面では縦積みにし、各カラムが画面の8割ほどの高さを持つ。
+ */
+.admin-chat-columns {
+  display: flex;
+  gap: 16px;
+  align-items: stretch;
+  height: calc(100dvh - 168px);
+  min-height: 620px;
+  margin-top: 12px;
+}
+.admin-chat-column {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+@media (max-width: 900px) {
+  .admin-chat-columns {
+    flex-direction: column;
+    height: auto;
+    min-height: 0;
+  }
+  .admin-chat-column {
+    flex: none;
+    height: 80dvh;
+    min-height: 480px;
+  }
+}
+
 /* 送信ボタンの処理中スピナー（components/AdminBrand.tsx の ButtonSpinner）。 */
 @keyframes admin-spin {
   to {

@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   getEvent: vi.fn(),
   findOrganizerByOwnerUid: vi.fn(),
   listSitePages: vi.fn(),
+  listOpenChatMessages: vi.fn(),
 }));
 
 vi.mock('@/lib/event-store', () => ({
@@ -15,6 +16,9 @@ vi.mock('@/lib/event-store', () => ({
 }));
 vi.mock('@/lib/event-site-pages', () => ({
   listSitePages: mocks.listSitePages,
+}));
+vi.mock('@/lib/event-chat-store', () => ({
+  listOpenChatMessages: mocks.listOpenChatMessages,
 }));
 vi.mock('@/lib/firebase-admin', () => ({
   authAdmin: { verifyIdToken: vi.fn() },
@@ -25,6 +29,7 @@ vi.mock('@/lib/organizers', () => ({
 }));
 
 import { GET } from './route';
+import { emptySiteChatSettings } from '@/lib/event-site';
 
 const EVENT_ID = 'event-1';
 
@@ -57,6 +62,7 @@ function eventWith(partial: Record<string, unknown>) {
     siteSeoTitle: null,
     siteSeoDescription: null,
     siteSeoKeywords: null,
+    chat: emptySiteChatSettings(),
     ...partial,
   };
 }
@@ -66,6 +72,7 @@ beforeEach(() => {
   // 契約レコードが引けない既定では端末認証（smsAuthEnabled: false）
   mocks.findOrganizerByOwnerUid.mockResolvedValue(null);
   mocks.listSitePages.mockResolvedValue([]);
+  mocks.listOpenChatMessages.mockResolvedValue([]);
 });
 
 describe('GET /api/events/[eventId]/public', () => {
@@ -306,4 +313,102 @@ describe('GET /api/events/[eventId]/public', () => {
     });
     expect((await on.json()).event.smsAuthEnabled).toBe(true);
   });
+  it('chat は表示判定とトグルを event の中に含めて返す', async () => {
+    mocks.getEvent.mockResolvedValue(
+      eventWith({
+        chat: {
+          ...emptySiteChatSettings(),
+          enabled: true,
+          displayApp: true,
+          displaySite: true,
+          inquiryEnabled: true,
+          openEnabled: true,
+          shopMode: 'free',
+          shopOpenEnabled: true,
+          organizerShopEnabled: true,
+        },
+      }),
+    );
+    const response = await GET(new Request('http://localhost'), {
+      params: Promise.resolve({ eventId: EVENT_ID }),
+    });
+    const data = await response.json();
+    expect(data.event.chat).toEqual({
+      visible: true,
+      siteVisible: true,
+      enabled: true,
+      displayApp: true,
+      displaySite: true,
+      inquiryEnabled: true,
+      openEnabled: true,
+      shopMode: 'free',
+      shopOpenEnabled: true,
+      organizerShopEnabled: true,
+    });
+  });
+
+  it('openChat: 全体のオープンチャットが有効ならサイト全体ルームの発言を返す', async () => {
+    mocks.listOpenChatMessages.mockResolvedValue([
+      {
+        id: 'msg-1',
+        roomId: 'site',
+        memberId: 'member-1',
+        name: 'たろう',
+        posterIconUrl: 'https://example.com/icon.png',
+        text: 'こんにちは',
+        imageUrl: 'https://example.com/photo.jpg',
+        translations: { en: 'Hello' },
+        hidden: false,
+        createdAt: '2026-12-13T00:00:00.000Z',
+      },
+    ]);
+    mocks.getEvent.mockResolvedValue(
+      eventWith({
+        chat: {
+          ...emptySiteChatSettings(),
+          enabled: true,
+          displaySite: true,
+          openEnabled: true,
+        },
+      }),
+    );
+    const response = await GET(new Request('http://localhost'), {
+      params: Promise.resolve({ eventId: EVENT_ID }),
+    });
+    const data = await response.json();
+    expect(mocks.listOpenChatMessages).toHaveBeenCalledWith(EVENT_ID, 'site', {
+      limit: 50,
+    });
+    expect(data.event.openChat).toEqual({
+      enabled: true,
+      messages: [
+        {
+          id: 'msg-1',
+          name: 'たろう',
+          posterIconUrl: 'https://example.com/icon.png',
+          text: 'こんにちは',
+          translations: { en: 'Hello' },
+          photoUrls: ['https://example.com/photo.jpg'],
+          createdAt: '2026-12-13T00:00:00.000Z',
+        },
+      ],
+    });
+  });
+
+  it.each([
+    ['オープンチャット機能がオフ', { enabled: true, displaySite: true, openEnabled: false }],
+    ['チャットのマスターがオフ', { enabled: false, displaySite: true, openEnabled: true }],
+    ['特設サイト表示がオフ', { enabled: true, displaySite: false, openEnabled: true }],
+  ])('openChat: %sなら enabled=false で発言を取得しない', async (_label, chat) => {
+    mocks.getEvent.mockResolvedValue(
+      eventWith({ chat: { ...emptySiteChatSettings(), ...chat } }),
+    );
+    const response = await GET(new Request('http://localhost'), {
+      params: Promise.resolve({ eventId: EVENT_ID }),
+    });
+    const data = await response.json();
+    expect(data.event.openChat).toEqual({ enabled: false, messages: [] });
+    expect(mocks.listOpenChatMessages).not.toHaveBeenCalled();
+  });
+
 });

@@ -1,22 +1,33 @@
 // app/api/portal/home/route.ts
-// マルチテナント（お客さんポータル）のホーム取得: プロフィールと、参加中の
-// プロジェクトのタイル（未読数・使えるクーポン数・通知オンオフ）を返す。
+// マルチテナント（参加者ポータル）のホーム取得: プロフィールと、参加中の
+// プロジェクトのタイル（未読数・使えるクーポン数・通知オンオフ）、
+// プロジェクトをまたいだチャットの集約（問い合わせ・参加者同士・
+// 終了後も残る保持チャット）を返す。
 // 本人確認は端末認証の ID トークンから導く memberId（lib/portal.ts）。
 import { NextResponse } from 'next/server';
-import { db } from '@/lib/firebase-admin';
-import { EVENT_SUBCOLLECTIONS } from '@/lib/event';
-import { getEvent } from '@/lib/event-store';
-import { buildNotices, listCampaigns } from '@/lib/event-push';
-import { listClaimsByMember } from '@/lib/event-coupon';
-import { EVENT_FREE_COUPONS_COLLECTION } from '@/lib/event-stamp';
-import { resolveLocale } from '@/lib/i18n';
 import {
-  countUnreadNotices,
+  buildPortalTile,
   getPortalProfile,
   listPortalEventIds,
   resolvePortalMember,
   type PortalTile,
 } from '@/lib/portal';
+import { listThreadsForMember } from '@/lib/event-chat-store';
+import { listMemberChatThreadsForMember } from '@/lib/member-chat-store';
+import { buildMemberChatThreadView } from '@/lib/member-chat-view';
+import { listPortalChatThreadsForMember } from '@/lib/portal-chat-archive';
+
+interface PortalChatThreadItem {
+  id: string;
+  kind: 'event' | 'member' | 'archived';
+  eventId: string;
+  eventName: string;
+  title: string;
+  lastMessageText: string;
+  lastMessageAt: string;
+  unread: number;
+  href: string;
+}
 
 export const dynamic = 'force-dynamic';
 
@@ -32,53 +43,106 @@ export async function POST(request: Request) {
 
   const tiles = (
     await Promise.all(
-      eventIds.map(async (eventId): Promise<PortalTile | null> => {
-        const event = await getEvent(eventId);
-        if (!event) return null;
-        const subscriberSnap = await db
-          .collection('events')
-          .doc(eventId)
-          .collection(EVENT_SUBCOLLECTIONS.subscribers)
-          .doc(memberId)
-          .get();
-        if (!subscriberSnap.exists) return null;
-        const sub = subscriberSnap.data() ?? {};
-        const locale = resolveLocale(sub.lang, event.defaultLocale);
-
-        const campaigns = await listCampaigns(eventId);
-        const notices = buildNotices(campaigns, locale, event.defaultLocale);
-        const lastSeenAt =
-          typeof sub.lastNoticeSeenAt === 'string'
-            ? sub.lastNoticeSeenAt
-            : null;
-        const unreadCount = countUnreadNotices(notices, lastSeenAt);
-
-        const claims = await listClaimsByMember(eventId, memberId);
-        const claimedCount = claims.filter(
-          (c) => c.status === 'claimed',
-        ).length;
-        const freeSnap = await db
-          .collection('events')
-          .doc(eventId)
-          .collection(EVENT_FREE_COUPONS_COLLECTION)
-          .where('memberId', '==', memberId)
-          .get();
-        const freeCount = freeSnap.docs.filter(
-          (d) => d.data().status === 'active',
-        ).length;
-
-        return {
-          eventId,
-          name: event.name,
-          themeColor: event.themeColor,
-          url: `/e/${eventId}`,
-          unreadCount,
-          couponCount: claimedCount + freeCount,
-          muted: profile?.mutedEventIds.includes(eventId) ?? false,
-        };
-      }),
+      eventIds.map((eventId) => buildPortalTile(eventId, memberId, profile)),
     )
   ).filter((t): t is PortalTile => t !== null);
 
-  return NextResponse.json({ profile, tiles });
+  // チャットの集約: 参加中プロジェクトの問い合わせ、参加者同士、
+  // 終了後も残る保持チャットを1つの一覧に束ねる（新しい順）。
+  // 本人キーはポータルと共通の端末認証キー。SMS 契約のプロジェクト
+  // では問い合わせスレッドの本人キーが電話番号ハッシュのため、
+  // ここには出てこない（ポータル連携自体が端末認証前提）。
+  const tileNameByEventId = new Map(tiles.map((tile) => [tile.eventId, tile.name]));
+  const [liveThreads, memberViews, archivedThreads] = await Promise.all([
+    Promise.all(
+      eventIds.map(async (eventId) => {
+        const threads = await listThreadsForMember(eventId, memberId).catch(
+          () => [],
+        );
+        return threads.map((thread) => ({
+          id: thread.id,
+          kind: 'event' as const,
+          eventId,
+          eventName: tileNameByEventId.get(eventId) ?? '',
+          title:
+            thread.pairType === 'member-exhibitor'
+              ? ''
+              : (tileNameByEventId.get(eventId) ?? ''),
+          lastMessageText: thread.lastMessageText,
+          lastMessageAt: thread.lastMessageAt,
+          unread: thread.unreadForMember,
+          href: `/e/${eventId}/chat/${thread.id}`,
+        }));
+      }),
+    ).then((groups) => groups.flat()),
+    listMemberChatThreadsForMember(memberId)
+      .then((threads) =>
+        Promise.all(
+          threads.map((thread) =>
+            buildMemberChatThreadView(thread, memberId),
+          ),
+        ),
+      )
+      .then((views) =>
+        views
+          .filter((view) => view !== null)
+          .map((view) => {
+            const eventId = view.sharedEventIds[0] ?? eventIds[0] ?? '';
+            return {
+              id: view.id,
+              kind: 'member' as const,
+              eventId,
+              eventName: tileNameByEventId.get(eventId) ?? '',
+              title: view.otherName,
+              lastMessageText: view.lastMessageText,
+              lastMessageAt: view.lastMessageAt,
+              unread: view.unread,
+              href: eventId
+                ? `/e/${eventId}/chat/member/${view.id}`
+                : `/e/${view.sharedEventIds[0] ?? ''}/chat/member/${view.id}`,
+            };
+          })
+          .filter((item) => item.eventId !== ''),
+      )
+      .catch(() => []),
+    listPortalChatThreadsForMember(memberId)
+      .then((threads) =>
+        threads.map((thread) => ({
+          id: thread.id,
+          kind: 'archived' as const,
+          eventId: thread.eventId,
+          eventName: thread.eventName,
+          title: thread.exhibitorName ?? thread.eventName,
+          lastMessageText: thread.lastMessageText,
+          lastMessageAt: thread.lastMessageAt,
+          unread: thread.unreadForMember,
+          // 終了後の保持チャットは、元のプロジェクト画面が無くても
+          // ポータル側の読み取り専用画面で開ける。
+          href: `/portal/chat/${thread.id}`,
+        })),
+      )
+      .catch(() => []),
+  ]);
+
+  const chatThreads: PortalChatThreadItem[] = [
+    ...liveThreads,
+    ...memberViews,
+    ...archivedThreads,
+  ]
+    .sort(
+      (a, b) =>
+        b.lastMessageAt.localeCompare(a.lastMessageAt) ||
+        a.id.localeCompare(b.id),
+    )
+    .slice(0, 50);
+  const chatUnreadTotal = chatThreads.reduce(
+    (sum, thread) => sum + thread.unread,
+    0,
+  );
+
+  return NextResponse.json({
+    profile,
+    tiles,
+    chat: { totalUnread: chatUnreadTotal, threads: chatThreads },
+  });
 }

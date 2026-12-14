@@ -25,6 +25,8 @@ const BASE: VisitorTileInput = {
   adsEnabled: false,
   admissionQrEnabled: false,
   admissionQrStored: false,
+  chatVisible: false,
+  chatUnreadCount: 0,
 };
 
 function ids(input: Partial<VisitorTileInput>): string[] {
@@ -74,6 +76,19 @@ describe('buildVisitorTiles', () => {
     ).toEqual(['language']);
   });
 
+  it('チャットタイルは登録前でも出るリンクタイルで未読バッジを持つ', () => {
+    const tiles = buildVisitorTiles({
+      ...BASE,
+      chatVisible: true,
+      chatUnreadCount: 3,
+    });
+    expect(tiles.map((tile) => tile.id)).toEqual(['chat', 'language']);
+    const chat = tiles.find((tile) => tile.id === 'chat');
+    expect(chat?.kind).toBe('link');
+    expect(chat?.href).toBe('/e/event-1/chat');
+    expect(chat?.badge).toBe(3);
+  });
+
   it('広告タイルは遷移先つきのリンクタイル', () => {
     const tiles = buildVisitorTiles({ ...BASE, adsEnabled: true });
     const ads = tiles.find((tile) => tile.id === 'ads');
@@ -119,6 +134,7 @@ describe('buildVisitorTiles', () => {
         linksCount: 1,
         adsEnabled: true,
         admissionQrEnabled: true,
+        chatVisible: true,
       }),
     ).toEqual([
       'stamps',
@@ -127,6 +143,7 @@ describe('buildVisitorTiles', () => {
       'notices',
       'reviews',
       'login-bonus',
+      'chat',
       'pdf',
       'links',
       'ads',

@@ -7,7 +7,7 @@
 //   Auth のアカウントは作らない（Auth は主催者だけ）。
 // - coupons/{couponId}: クーポン。必ず所有する出店者（exhibitorId）を持ち、
 //   検索・一覧用に出店者名とキーワードを保持する。イベント全体で最大100件。
-// - claims/{memberId}_{couponId}: 来場者の取得記録（電話番号キー）。
+// - claims/{memberId}_{couponId}: 参加者の取得記録（電話番号キー）。
 // - redemptions/{claimId}: 消込記録。
 //
 // 消込の鉄則: 出店者は自社クーポンしか消込できない。この判定は画面ではなく
@@ -41,7 +41,7 @@ export const EVENT_COUPONS_COLLECTION = 'coupons';
  *   広告の掲載だけを行う。
  * - 'spot': スポット（チェックポイント専用）。ログイン・アクセス
  *   コード・消込・クーポン発行を持たず、主催者が登録した場所に
- *   置きQRを置いて、お客さんが通過時に自分で読んでスタンプを付ける。
+ *   置きQRを置いて、参加者が通過時に自分で読んでスタンプを付ける。
  * 旧ドキュメント（項目なし）は 'shop' として扱う。
  */
 export type ExhibitorKind = 'shop' | 'advertiser' | 'spot';
@@ -69,9 +69,9 @@ export function parseExhibitorSource(value: unknown): ExhibitorSource {
 /**
  * チェックポイントのスタンプ認証方法（チェックポイントごとに複数選択可。
  * チェックした方法だけがそのチェックポイントで有効になる）。
- * - 'staff': 店が読む（お店・スタッフがお客さんのQRを読み取る）
- * - 'placed': 置きQR（お客さんが静止QRを読み取る）
- * - 'rotating': 回転QR（お客さんが固定ディスプレイの回転QRを読み取る。
+ * - 'staff': 店が読む（お店・スタッフが参加者のQRを読み取る）
+ * - 'placed': 置きQR（参加者が静止QRを読み取る）
+ * - 'rotating': 回転QR（参加者が固定ディスプレイの回転QRを読み取る。
  *   実施は PR-D で、ここでは設定の保存・表示まで）
  */
 export type CheckpointStampMethod = 'staff' | 'placed' | 'rotating';
@@ -222,13 +222,13 @@ export interface EventExhibitor {
    */
   stampMethods: CheckpointStampMethod[];
   /**
-   * お客さんが読み取る方法（置きQR・回転QR）のときの追加チェック:
+   * 参加者が読み取る方法（置きQR・回転QR）のときの追加チェック:
    * 端末GPSでスポットから50m以内かを判定するか。既定オフ。
    * 判定の実施は PR-D（ここでは設定の保存・表示まで）。
    */
   gpsCheck: boolean;
   /**
-   * お客さんが読み取る方法のときの追加チェック: 移動速度チェックを
+   * 参加者が読み取る方法のときの追加チェック: 移動速度チェックを
    * 行うか。既定オフ。判定の実施は PR-D。
    */
   velocityCheck: boolean;
@@ -240,6 +240,18 @@ export interface EventExhibitor {
    * false（未入金）として扱う。
    */
   couponPaid: boolean;
+  /**
+   * チャットのトーク一覧で自店の行に出す「ひとこと」
+   * （LINE のステータスメッセージ相当）。参加店本人が参加店画面で
+   * 書く。未設定（旧ドキュメント）は空文字。
+   */
+  chatComment: string;
+  /**
+   * チャットで自店の発言やトーク一覧の自店の行に相手へ出す
+   * アイコン画像 URL。参加店本人がチャット画面で設定する。
+   * 未設定（旧ドキュメント）は null で、表示側は既定の絵文字に倒す。
+   */
+  chatIconUrl: string | null;
 }
 
 export function mapExhibitor(
@@ -275,6 +287,16 @@ export function mapExhibitor(
     gpsCheck: data.gpsCheck === true,
     velocityCheck: data.velocityCheck === true,
     couponPaid: data.couponPaid === true,
+    chatComment:
+      typeof data.chatComment === 'string'
+        ? data.chatComment.trim().slice(0, MAX_EXHIBITOR_CHAT_COMMENT_LENGTH)
+        : '',
+    chatIconUrl:
+      typeof data.chatIconUrl === 'string' &&
+      data.chatIconUrl.startsWith('https://') &&
+      data.chatIconUrl.length <= 2048
+        ? data.chatIconUrl
+        : null,
   };
 }
 
@@ -314,7 +336,7 @@ export interface EventCoupon {
   issuedBy: CouponIssuedBy;
   /**
    * 店舗発行で発行手数料の支払い待ちかどうか。true の間は active=false で
-   * 保存され、来場者には見えず取得もできない。支払いが確認できたら
+   * 保存され、参加者には見えず取得もできない。支払いが確認できたら
    * activatePaidCoupon で active=true・false に切り替わる。
    * 主催者発行と無料の店舗発行では常に false。
    */
@@ -536,6 +558,69 @@ function couponsRef(eventId: string) {
 
 // ─── 出店者 ───
 
+/** 参加店のチャット「ひとこと」の最大文字数（トーク一覧の1行に収まる長さ）。 */
+export const MAX_EXHIBITOR_CHAT_COMMENT_LENGTH = 60;
+
+/**
+ * 参加店のチャット「ひとこと」の保存時検証（純粋関数）。
+ * 前後の空白と改行を除き、上限を超えたらエラー。未指定は空文字。
+ */
+export function normalizeExhibitorChatComment(input: unknown): string {
+  if (input === undefined || input === null) return '';
+  if (typeof input !== 'string') {
+    throw new Error('ひとことの形式が不正です');
+  }
+  const comment = input.trim().replace(/\s*\n\s*/g, ' ');
+  if (comment.length > MAX_EXHIBITOR_CHAT_COMMENT_LENGTH) {
+    throw new Error(
+      `ひとことは${MAX_EXHIBITOR_CHAT_COMMENT_LENGTH}文字以内で入力してください`,
+    );
+  }
+  return comment;
+}
+
+/** 参加店の「ひとこと」を保存する。 */
+export async function updateExhibitorChatComment(
+  eventId: string,
+  exhibitorId: string,
+  chatComment: string,
+): Promise<void> {
+  await eventRef(eventId)
+    .collection(EVENT_EXHIBITORS_COLLECTION)
+    .doc(exhibitorId)
+    .update({ chatComment });
+}
+
+/**
+ * 参加店のチャットアイコン画像 URL の入力を検証する（純粋関数）。
+ * 写真 URL と同じ規則（空は「アイコンなし」= null、値がある場合は
+ * https 必須）。長さ上限も画像 URL の作法に合わせる。
+ */
+export function normalizeExhibitorChatIconUrl(input: unknown): string | null {
+  if (input === undefined || input === null) return null;
+  if (typeof input !== 'string') {
+    throw new Error('アイコン画像の形式が不正です');
+  }
+  const url = input.trim();
+  if (!url) return null;
+  if (!url.startsWith('https://') || url.length > 2048) {
+    throw new Error('アイコン画像の形式が不正です');
+  }
+  return url;
+}
+
+/** 参加店のチャットアイコン画像 URL を保存する（null で解除）。 */
+export async function updateExhibitorChatIconUrl(
+  eventId: string,
+  exhibitorId: string,
+  chatIconUrl: string | null,
+): Promise<void> {
+  await eventRef(eventId)
+    .collection(EVENT_EXHIBITORS_COLLECTION)
+    .doc(exhibitorId)
+    .update({ chatIconUrl });
+}
+
 /** 出店者の表示言語（個人の選択）を保存する。 */
 export async function updateExhibitorLanguage(
   eventId: string,
@@ -601,6 +686,8 @@ export async function createExhibitor(
     gpsCheck: false,
     velocityCheck: false,
     couponPaid: false,
+    chatComment: '',
+    chatIconUrl: null,
   };
   // hasAccessCode / delistedAt / closedAt はドキュメントの実フィールドから
   // 導く表示用の値で、作成時に保存するのは実フィールド（email / address /
@@ -1249,8 +1336,8 @@ export type DeleteCouponResult =
 
 /**
  * クーポンの削除（主催者の却下・参加店の自店削除・AI編集の削除で使う）。
- * お客さんの取得記録（claims）が残っているクーポンは消さない
- * （取得済みのクーポンはお客さんの手元にある資産で、消すと消込・集計の
+ * 参加者の取得記録（claims）が残っているクーポンは消さない
+ * （取得済みのクーポンは参加者の手元にある資産で、消すと消込・集計の
  * 履歴が壊れる）。その場合は非公開化（active: false）で代替してもらう。
  * 削除するのは coupons のドキュメントだけ（claims は件数0が前提）。
  */
@@ -1336,7 +1423,7 @@ export interface MemberClaimView {
   status: 'claimed' | 'redeemed';
 }
 
-/** 来場者本人の取得済みクーポン一覧（クーポン情報を付けて返す）。
+/** 参加者本人の取得済みクーポン一覧（クーポン情報を付けて返す）。
  * locale があればタイトルをその言語で返す（作成時の自動翻訳を使用）。 */
 export async function listClaimsByMember(
   eventId: string,

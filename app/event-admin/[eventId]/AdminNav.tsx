@@ -14,6 +14,7 @@
 // 有効な間はポータル側で管理し、アプリ側の項目はグレーアウトして
 // 「管理はポータル側」と出す。ポータルが無い（アプリ単独）間は逆になる。
 // ポータルの有効状態はこのコンポーネントがイベント取得 API から読む。
+// チャット管理はポータル側の項目として特設サイト編集の次に置く。
 // プロジェクトのダッシュボード（/event-admin/[eventId]）を開いた時点で
 // サイドバーがこのプロジェクトメニューに切り替わる。
 // eventId が無い場合（主催者トップ）はプロジェクト設定のみを現在地として出す。
@@ -138,6 +139,12 @@ const aiIcon = (
   <NavIcon>
     <path d="M12 3l1.8 4.6L18.5 9l-4.7 1.4L12 15l-1.8-4.6L5.5 9l4.7-1.4z" />
     <path d="M19 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z" />
+  </NavIcon>
+);
+
+const chatIcon = (
+  <NavIcon>
+    <path d="M21 11.5a8.5 8.5 0 0 1-12.4 7.5L3 21l2-5.6A8.5 8.5 0 1 1 21 11.5z" />
   </NavIcon>
 );
 
@@ -308,6 +315,7 @@ export function AdminNav({
         // 追加事項）を編集する画面。下の外部リンク（公開ページそのもの）
         // とは別物なので、並べて置く。
         { type: 'item', key: 'site', href: `/event-admin/${eventId}/site`, label: adminText(locale, 'navSiteEdit'), icon: siteEditIcon },
+        { type: 'item', key: 'chat', href: `/event-admin/${eventId}/chat`, label: adminText(locale, 'navChat'), icon: chatIcon },
         // クーポン・特典の管理はポータル有効時はポータル側。アプリ側の
         // 項目（下）はグレーアウトする。
         {

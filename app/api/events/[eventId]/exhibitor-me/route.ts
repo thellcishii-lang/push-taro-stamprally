@@ -1,11 +1,19 @@
 // app/api/events/[eventId]/exhibitor-me/route.ts
-// 出店者画面用: 出店者セッション（カスタムトークン）の所属出店者を返す。
-// PATCH は出店者本人の表示言語の変更。
+// 参加店画面用: 参加店セッション（カスタムトークン）の所属参加店を返す。
+// PATCH は参加店本人の表示言語の変更と、チャット用ひとこと・
+// チャット用アイコンの保存。どれかだけの更新もできる。
 // 認可はトークンのクレーム（eventId / exhibitorId）が正本で、ドキュメントの
 // 存在も確認する。旧方式の Auth アカウント（authUid）照合は廃止した。
 import { NextResponse } from 'next/server';
 import { getRequestAuth } from '@/lib/event-auth';
-import { getExhibitor, updateExhibitorLanguage } from '@/lib/event-coupon';
+import {
+  getExhibitor,
+  normalizeExhibitorChatComment,
+  normalizeExhibitorChatIconUrl,
+  updateExhibitorChatComment,
+  updateExhibitorChatIconUrl,
+  updateExhibitorLanguage,
+} from '@/lib/event-coupon';
 import type { EventExhibitor } from '@/lib/event-coupon';
 import { isLocale } from '@/lib/i18n';
 
@@ -24,7 +32,7 @@ async function sessionExhibitor(
   if (!auth.exhibitor || auth.exhibitor.eventId !== eventId) {
     return {
       error: NextResponse.json(
-        { error: 'このイベントの出店者として登録されていません' },
+        { error: 'このプロジェクトの参加店として登録されていません' },
         { status: 403 },
       ),
     };
@@ -33,7 +41,7 @@ async function sessionExhibitor(
   if (!exhibitor) {
     return {
       error: NextResponse.json(
-        { error: 'このイベントの出店者として登録されていません' },
+        { error: 'このプロジェクトの参加店として登録されていません' },
         { status: 403 },
       ),
     };
@@ -66,9 +74,46 @@ export async function PATCH(
   } catch {
     return NextResponse.json({ error: 'リクエスト形式が不正です' }, { status: 400 });
   }
-  if (!isLocale(body.lang)) {
-    return NextResponse.json({ error: '対応していない言語です' }, { status: 400 });
+  let updated: EventExhibitor = exhibitor;
+
+  // 表示言語の変更（lang が来たときだけ）
+  if (body.lang !== undefined) {
+    if (!isLocale(body.lang)) {
+      return NextResponse.json({ error: '対応していない言語です' }, { status: 400 });
+    }
+    await updateExhibitorLanguage(eventId, exhibitor.id, body.lang);
+    updated = { ...updated, lang: body.lang };
   }
-  await updateExhibitorLanguage(eventId, exhibitor.id, body.lang);
-  return NextResponse.json({ exhibitor: { ...exhibitor, lang: body.lang } });
+
+  // チャットのトーク一覧に出す「ひとこと」の保存
+  if (body.chatComment !== undefined) {
+    let chatComment: string;
+    try {
+      chatComment = normalizeExhibitorChatComment(body.chatComment);
+    } catch (e) {
+      return NextResponse.json(
+        { error: e instanceof Error ? e.message : '入力が不正です' },
+        { status: 400 },
+      );
+    }
+    await updateExhibitorChatComment(eventId, exhibitor.id, chatComment);
+    updated = { ...updated, chatComment };
+  }
+
+  // チャットのアイコン画像 URL の保存（ひとことと同じ作法）
+  if (body.chatIconUrl !== undefined) {
+    let chatIconUrl: string | null;
+    try {
+      chatIconUrl = normalizeExhibitorChatIconUrl(body.chatIconUrl);
+    } catch (e) {
+      return NextResponse.json(
+        { error: e instanceof Error ? e.message : '入力が不正です' },
+        { status: 400 },
+      );
+    }
+    await updateExhibitorChatIconUrl(eventId, exhibitor.id, chatIconUrl);
+    updated = { ...updated, chatIconUrl };
+  }
+
+  return NextResponse.json({ exhibitor: updated });
 }

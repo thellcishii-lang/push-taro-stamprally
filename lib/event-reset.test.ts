@@ -3,6 +3,7 @@ import {
   EVENT_SUBCOLLECTIONS,
   groupSubscriberTokensByLocale,
   resetTargets,
+  shouldWipeChat,
 } from './event-reset';
 
 describe('resetTargets', () => {
@@ -30,6 +31,18 @@ describe('resetTargets', () => {
     ];
     expect(resetTargets('full-daily', 'finalize')).toEqual(all);
     expect(resetTargets('keep-phones', 'finalize')).toEqual(all);
+  });
+});
+
+describe('shouldWipeChat', () => {
+  it('終了処理では方式によらずチャットを消す', () => {
+    expect(shouldWipeChat('full-daily', 'finalize')).toBe(true);
+    expect(shouldWipeChat('keep-phones', 'finalize')).toBe(true);
+  });
+
+  it('日次リセットでは full-daily のときだけチャットを消す', () => {
+    expect(shouldWipeChat('full-daily', 'daily')).toBe(true);
+    expect(shouldWipeChat('keep-phones', 'daily')).toBe(false);
   });
 });
 

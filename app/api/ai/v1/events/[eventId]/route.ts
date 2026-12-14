@@ -9,6 +9,8 @@ import { listExhibitors, listCoupons } from '@/lib/event-coupon';
 import { listSitePages } from '@/lib/event-site-pages';
 import { listCampaigns } from '@/lib/event-push';
 import { pickAiSiteSettings } from '@/lib/event-ai-edit';
+import { listThreadsAwaitingAiReply } from '@/lib/event-chat-store';
+import { AI_CHAT_THREAD_LIST_LIMIT } from '@/lib/event-chat';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,12 +23,14 @@ export async function GET(
   if ('error' in guard) return guard.error;
   const event = guard.event;
 
-  const [exhibitors, coupons, pages, campaigns] = await Promise.all([
-    listExhibitors(eventId),
-    listCoupons(eventId),
-    listSitePages(eventId),
-    listCampaigns(eventId),
-  ]);
+  const [exhibitors, coupons, pages, campaigns, chatAwaiting] =
+    await Promise.all([
+      listExhibitors(eventId),
+      listCoupons(eventId),
+      listSitePages(eventId),
+      listCampaigns(eventId),
+      listThreadsAwaitingAiReply(eventId, AI_CHAT_THREAD_LIST_LIMIT),
+    ]);
 
   return NextResponse.json({
     event: {
@@ -58,6 +62,8 @@ export async function GET(
       pushScheduled: campaigns.filter((c) => c.status === 'scheduled').length,
       pushDrafts: campaigns.filter((c) => c.status === 'draft').length,
       pushSent: campaigns.filter((c) => c.status === 'sent').length,
+      // 問い合わせチャットの返信待ち（AI自動返信の対象。最大20件まで数える）
+      chatAwaitingReply: chatAwaiting.length,
     },
     exhibitors: exhibitors.map((exhibitor) => ({
       id: exhibitor.id,

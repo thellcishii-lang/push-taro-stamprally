@@ -98,3 +98,53 @@ export async function translateText(
     getAccessToken: getAdminAccessToken,
   });
 }
+
+/**
+ * 1言語への翻訳（チャットの「翻訳」タップ用）。
+ * 対象言語だけを1リクエストで訳す。検出した原文言語が対象言語と
+ * 同じなら原文をそのまま返す。失敗時は null（例外は投げない）。
+ */
+export async function translateIntoLocale(
+  text: string,
+  target: Locale,
+  deps: TranslateDeps,
+): Promise<string | null> {
+  const source = text.trim();
+  if (!source) return null;
+  try {
+    const token = await deps.getAccessToken();
+    const response = await deps.fetchFn(TRANSLATE_URL, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        q: source,
+        target: GOOGLE_LANGUAGE[target],
+        format: 'text',
+      }),
+    });
+    if (!response.ok) return null;
+    const json = (await response.json()) as TranslateApiResponse;
+    const item = json.data?.translations?.[0];
+    if (!item?.translatedText) return null;
+    const detected = localeFromGoogleLanguage(item.detectedSourceLanguage);
+    if (detected === target) return source;
+    return item.translatedText;
+  } catch (error) {
+    console.error('[translate] 1言語の翻訳に失敗しました', error);
+    return null;
+  }
+}
+
+/** 本番用の1言語翻訳（サービスアカウントのトークン＋実 fetch）。 */
+export async function translateToLocale(
+  text: string,
+  target: Locale,
+): Promise<string | null> {
+  return translateIntoLocale(text, target, {
+    fetchFn: fetch,
+    getAccessToken: getAdminAccessToken,
+  });
+}
