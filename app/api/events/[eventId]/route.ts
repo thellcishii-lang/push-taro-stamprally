@@ -62,6 +62,10 @@ const EDITABLE_FIELDS: Array<keyof UpdateEventInput> = [
   'reviewCategories',
   'loginBonusEnabled',
   'loginBonusDays',
+  // ガチャ設定（ON/OFF・等位）。保存先はプロジェクト設定画面で、
+  // 部分更新で受ける。検証・正規化は updateEvent 側。
+  'gachaEnabled',
+  'gachaPrizes',
   'links',
   // 参加者画面設定（ホーム画面アイコン・帯の表示名）。保存先は
   // 設定画面で、部分更新で受ける。検証・正規化は updateEvent 側。

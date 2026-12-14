@@ -35,10 +35,12 @@ import {
 import { adminText, uiText } from '@/lib/ui-text';
 import {
   DEFAULT_REVIEW_CATEGORIES,
+  MAX_GACHA_RANK,
   MAX_STAMP_SLOTS,
   REVIEW_CATEGORY_LABEL_MAX_LENGTH,
   REVIEW_CATEGORY_MAX_COUNT,
   REVIEW_CATEGORY_MIN_COUNT,
+  type GachaPrize,
 } from '@/lib/event';
 import { AdminShell } from '@/components/AdminShell';
 import { CapWarningBanner } from '@/components/CapWarningBanner';
@@ -198,6 +200,19 @@ export default function EventSettingsAdminPage() {
   const [loginBonusDays, setLoginBonusDays] = useState(7);
   const [loginBonusMessage, setLoginBonusMessage] = useState('');
   const [loginBonusSaving, setLoginBonusSaving] = useState(false);
+  // ガチャ設定（等位ごとの入力行。空行は未設定として保存時に読み飛ばす）
+  const [gachaEnabled, setGachaEnabled] = useState(false);
+  const [gachaPrizeRows, setGachaPrizeRows] = useState<
+    Array<{ name: string; probability: string; stock: string }>
+  >(() =>
+    Array.from({ length: MAX_GACHA_RANK }, () => ({
+      name: '',
+      probability: '',
+      stock: '',
+    })),
+  );
+  const [gachaMessage, setGachaMessage] = useState('');
+  const [gachaSaving, setGachaSaving] = useState(false);
   // 参加者画面設定（帯の表示名・ホーム画面アイコン）
   const [bandDisplayName, setBandDisplayName] = useState('');
   const [bandDisplayNameMessage, setBandDisplayNameMessage] = useState('');
@@ -302,6 +317,28 @@ export default function EventSettingsAdminPage() {
       if (typeof data.event?.loginBonusDays === 'number') {
         setLoginBonusDays(data.event.loginBonusDays);
       }
+      setGachaEnabled(data.event?.gachaEnabled === true);
+      const gachaPrizes: GachaPrize[] = Array.isArray(data.event?.gachaPrizes)
+        ? data.event.gachaPrizes
+        : [];
+      const gachaRows = Array.from({ length: MAX_GACHA_RANK }, () => ({
+        name: '',
+        probability: '',
+        stock: '',
+      }));
+      for (const prize of gachaPrizes) {
+        if (prize.rank >= 1 && prize.rank <= MAX_GACHA_RANK) {
+          gachaRows[prize.rank - 1] = {
+            name: prize.name ?? '',
+            probability: String(prize.probability ?? ''),
+            stock:
+              prize.stock === null || prize.stock === undefined
+                ? ''
+                : String(prize.stock),
+          };
+        }
+      }
+      setGachaPrizeRows(gachaRows);
       setBandDisplayName(
         typeof data.event?.bandDisplayName === 'string'
           ? data.event.bandDisplayName
@@ -564,6 +601,77 @@ export default function EventSettingsAdminPage() {
       );
     } finally {
       setLoginBonusSaving(false);
+    }
+  };
+
+  const updateGachaPrizeRow = (
+    index: number,
+    field: 'name' | 'probability' | 'stock',
+    value: string,
+  ) => {
+    setGachaPrizeRows((rows) =>
+      rows.map((row, i) => (i === index ? { ...row, [field]: value } : row)),
+    );
+  };
+
+  const gachaProbabilityTotal = gachaPrizeRows.reduce((sum, row) => {
+    const value = Number(row.probability.trim());
+    return sum + (Number.isFinite(value) ? value : 0);
+  }, 0);
+
+  // ガチャ設定の保存。空行は未設定として読み飛ばし、検証はサーバー側
+  // （normalizeGachaPrizes）と同じ規則を画面でも先に確かめる。
+  const handleSaveGacha = async () => {
+    const prizes: GachaPrize[] = [];
+    for (let i = 0; i < gachaPrizeRows.length; i++) {
+      const row = gachaPrizeRows[i];
+      const name = row.name.trim();
+      const probabilityText = row.probability.trim();
+      const stockText = row.stock.trim();
+      if (!name && !probabilityText && !stockText) continue;
+      if (
+        (probabilityText !== '' && !/^\d+$/.test(probabilityText)) ||
+        (stockText !== '' && !/^\d+$/.test(stockText))
+      ) {
+        setGachaMessage(adminText(locale, 'gachaNumberError'));
+        return;
+      }
+      const probability = probabilityText === '' ? 0 : Number(probabilityText);
+      if (probability > 100) {
+        setGachaMessage(adminText(locale, 'gachaNumberError'));
+        return;
+      }
+      if (probability > 0 && !name) {
+        setGachaMessage(
+          adminText(locale, 'gachaPrizeNameRequired', { n: String(i + 1) }),
+        );
+        return;
+      }
+      prizes.push({
+        rank: i + 1,
+        name,
+        probability,
+        stock: stockText === '' ? null : Number(stockText),
+      });
+    }
+    if (gachaProbabilityTotal > 100) {
+      setGachaMessage(adminText(locale, 'gachaProbabilityOver'));
+      return;
+    }
+    setGachaSaving(true);
+    setGachaMessage('');
+    try {
+      await callApi(`/api/events/${eventId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ gachaEnabled, gachaPrizes: prizes }),
+      });
+      setGachaMessage(adminText(locale, 'gachaSaved'));
+    } catch (e) {
+      setGachaMessage(
+        e instanceof Error ? e.message : adminText(locale, 'gachaSaveFailed'),
+      );
+    } finally {
+      setGachaSaving(false);
     }
   };
 
@@ -1350,6 +1458,110 @@ export default function EventSettingsAdminPage() {
             </span>
           </button>
           {loginBonusMessage && <p style={adminFeedbackStyle}>{loginBonusMessage}</p>}
+        </div>
+      </section>
+
+      <section style={{ marginTop: 32 }}>
+        <h2 style={sectionTitleStyle}>{adminText(locale, 'gachaSettingsTitle')}</h2>
+        <p style={{ fontSize: 12.5, color: '#64748b', marginTop: 5 }}>
+          {adminText(locale, 'gachaSettingsNote')}
+        </p>
+        <div style={{ ...cardStyle, marginTop: 12, padding: 24 }}>
+          <label
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 10,
+              fontSize: 14,
+              fontWeight: 600,
+              cursor: 'pointer',
+            }}
+          >
+            <input
+              type="checkbox"
+              checked={gachaEnabled}
+              onChange={(e) => setGachaEnabled(e.target.checked)}
+              style={{ width: 18, height: 18 }}
+            />
+            {adminText(locale, 'gachaEnabledLabel')}
+          </label>
+          <p style={{ fontSize: 12.5, color: '#64748b', marginTop: 8 }}>
+            {adminText(locale, 'gachaEnabledNote')}
+          </p>
+          <div
+            style={{
+              display: 'flex',
+              gap: 8,
+              marginTop: 16,
+              fontSize: 12.5,
+              fontWeight: 700,
+              color: '#475569',
+            }}
+          >
+            <span style={{ width: 44, flexShrink: 0 }} />
+            <span style={{ flex: 1 }}>{adminText(locale, 'gachaPrizeNameLabel')}</span>
+            <span style={{ width: 84, flexShrink: 0 }}>
+              {adminText(locale, 'gachaProbabilityLabel')}
+            </span>
+            <span style={{ width: 104, flexShrink: 0 }}>
+              {adminText(locale, 'gachaStockLabel')}
+            </span>
+          </div>
+          {gachaPrizeRows.map((row, i) => (
+            <div
+              key={i}
+              style={{ display: 'flex', gap: 8, marginTop: 8, alignItems: 'center' }}
+            >
+              <span
+                style={{
+                  width: 44,
+                  flexShrink: 0,
+                  fontSize: 13.5,
+                  fontWeight: 700,
+                }}
+              >
+                {adminText(locale, 'gachaRankLabel', { n: String(i + 1) })}
+              </span>
+              <input
+                style={{ ...inputStyle, flex: 1, marginTop: 0 }}
+                value={row.name}
+                onChange={(e) => updateGachaPrizeRow(i, 'name', e.target.value)}
+              />
+              <input
+                style={{ ...inputStyle, width: 84, flexShrink: 0, marginTop: 0 }}
+                value={row.probability}
+                inputMode="numeric"
+                onChange={(e) =>
+                  updateGachaPrizeRow(i, 'probability', e.target.value)
+                }
+              />
+              <input
+                style={{ ...inputStyle, width: 104, flexShrink: 0, marginTop: 0 }}
+                value={row.stock}
+                inputMode="numeric"
+                placeholder={adminText(locale, 'gachaStockPlaceholder')}
+                onChange={(e) => updateGachaPrizeRow(i, 'stock', e.target.value)}
+              />
+            </div>
+          ))}
+          <p style={{ fontSize: 12.5, color: '#64748b', marginTop: 12 }}>
+            {adminText(locale, 'gachaProbabilityTotal', {
+              total: String(gachaProbabilityTotal),
+            })}
+            {gachaProbabilityTotal > 100 &&
+              `（${adminText(locale, 'gachaProbabilityOver')}）`}
+          </p>
+          <button
+            onClick={() => void handleSaveGacha()}
+            disabled={gachaSaving}
+            style={{ ...primaryButtonStyle, marginTop: 20 }}
+          >
+            <span style={adminButtonContentStyle}>
+              {gachaSaving && <ButtonSpinner />}
+              {adminText(locale, 'gachaSaveButton')}
+            </span>
+          </button>
+          {gachaMessage && <p style={adminFeedbackStyle}>{gachaMessage}</p>}
         </div>
       </section>
 

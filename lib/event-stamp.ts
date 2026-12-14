@@ -100,20 +100,30 @@ export interface EventStamp {
   checkpointNumber?: number | null;
 }
 
-/** 無料クーポンの発行元。スタンプ達成か、毎日ログインボーナスか。 */
-export type FreeCouponKind = 'stamp' | 'login';
+/**
+ * 無料クーポンの発行元。スタンプ達成か、毎日ログインボーナスか、ガチャ当選か。
+ * ガチャ（'gacha'）はスタンプ達成とは厳密に分ける: ガチャ当選クーポンは
+ * スタンプカードの無料クーポン一覧には出さず、スタンプの進行・達成発行にも
+ * 一切影響しない（実体は lib/event-gacha.ts）。
+ */
+export type FreeCouponKind = 'stamp' | 'login' | 'gacha';
 
 export interface StampFreeCoupon {
   id: string;
   memberId: string;
   /**
-   * 発行元（'stamp' | 'login'）。ログインボーナス導入前に発行された
-   * クーポンには項目が無いため 'stamp' に倒す。round の意味は発行元で
-   * 変わる（stamp=ラリーの周、login=ログインのサイクル）。
+   * 発行元（'stamp' | 'login' | 'gacha'）。ログインボーナス導入前に
+   * 発行されたクーポンには項目が無いため 'stamp' に倒す。round の意味は
+   * 発行元で変わる（stamp=ラリーの周、login=ログインのサイクル、
+   * gacha=当選した等位）。
    */
   kind: FreeCouponKind;
-  /** 何周目／何サイクル目の達成で発行されたか */
+  /** 何周目／何サイクル目の達成で発行されたか（gacha は当選した等位） */
   round: number;
+  /** ガチャ当選の等位（kind が 'gacha' のときだけ。発行時点の記録） */
+  gachaRank: number | null;
+  /** ガチャ当選クーポンの名前（kind が 'gacha' のときだけ。発行時点の写し） */
+  prizeName: string;
   /**
    * 途中の特典（マイルストーン）として発行された場合の到達個数。
    * 達成特典・ログインボーナスのクーポンと、印の導入前に発行された
@@ -454,11 +464,21 @@ function mapFreeCoupon(
     id,
     memberId: String(data.memberId ?? ''),
     // ログインボーナス導入前のクーポンには項目が無いため 'stamp' に倒す
-    kind: data.kind === 'login' ? 'login' : 'stamp',
+    kind:
+      data.kind === 'login'
+        ? 'login'
+        : data.kind === 'gacha'
+          ? 'gacha'
+          : 'stamp',
     round: typeof data.round === 'number' ? data.round : 0,
     // 途中の特典の印。達成特典など印が無いクーポンは null
     milestoneCount:
       typeof data.milestoneCount === 'number' ? data.milestoneCount : null,
+    gachaRank:
+      typeof data.gachaRank === 'number' && Number.isInteger(data.gachaRank)
+        ? data.gachaRank
+        : null,
+    prizeName: typeof data.prizeName === 'string' ? data.prizeName : '',
     // スナップショット導入前のクーポンには項目が無いため従来種別に倒す
     rewardType: parseStampRewardType(data.rewardType),
     benefitText: parseStampBenefitText(data.benefitText),
@@ -1215,8 +1235,12 @@ export async function getStampCard(
   const freeSnap = await freeCouponsRef(db, eventId)
     .where('memberId', '==', memberId)
     .get();
+  // ガチャ当選クーポンはスタンプカードには出さない（スタンプ達成の
+  // 無料クーポンとは分ける。ガチャ側の表示は lib/event-gacha.ts の
+  // 抽選状態が担う）。
   const freeCoupons = freeSnap.docs
     .map((doc) => mapFreeCoupon(doc.id, doc.data()))
+    .filter((coupon) => coupon.kind !== 'gacha')
     .sort((a, b) => b.round - a.round || a.id.localeCompare(b.id));
 
   return {
@@ -1231,6 +1255,20 @@ export async function getStampCard(
     stamps,
     freeCoupons,
   };
+}
+
+/**
+ * 無料クーポンを1件読む（ガチャ当選クーポンの状態表示用。無ければ null）。
+ * 所有者チェックは呼び出し側で行う（memberId の突き合わせ）。
+ */
+export async function getFreeCoupon(
+  db: Firestore,
+  eventId: string,
+  freeCouponId: string,
+): Promise<StampFreeCoupon | null> {
+  const snap = await freeCouponsRef(db, eventId).doc(freeCouponId).get();
+  if (!snap.exists) return null;
+  return mapFreeCoupon(snap.id, snap.data()!);
 }
 
 // ─── 無料クーポン消込 ───
@@ -1309,7 +1347,12 @@ export async function redeemFreeCoupon(
       ok: true,
       freeCouponId: input.freeCouponId,
       // 消込画面の表示文を発行元で出し分けるために発行元も返す
-      kind: snap.data()?.kind === 'login' ? 'login' : 'stamp',
+      kind:
+        snap.data()?.kind === 'login'
+          ? 'login'
+          : snap.data()?.kind === 'gacha'
+            ? 'gacha'
+            : 'stamp',
     } as RedeemFreeCouponResult;
   });
 }

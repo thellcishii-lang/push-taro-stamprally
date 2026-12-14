@@ -107,6 +107,9 @@ export async function GET(
       // 未設定のプロジェクトでは false / 7 になる）
       loginBonusEnabled: event.loginBonusEnabled,
       loginBonusDays: event.loginBonusDays,
+      // ガチャが有効かどうか（参加者画面のタイル表示制御に使う。
+      // 等位・確率は出さない）
+      gachaEnabled: event.gachaEnabled,
       // 特設サイトの広告ページの設定。広告そのものは
       // /api/events/{eventId}/ads/public が返す（枠数まで・承認順）。
       // 料金 0 は無料（承認だけで掲載される。未設定は null）。

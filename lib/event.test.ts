@@ -53,6 +53,11 @@ import {
   parseStampMilestones,
   parseStampRewardType,
   validateStampRewardSettings,
+  gachaSettingsChangeAffectsPrizes,
+  normalizeGachaEnabled,
+  normalizeGachaPrizes,
+  parseGachaEnabled,
+  parseGachaPrizes,
   receivesCapsPropagation,
   resolveCreateStatus,
   subscriberUsage,
@@ -882,5 +887,100 @@ describe('参加店の自己登録の月額料金（shopMonthlyPrice）', () => 
     expect(normalizeShopMonthlyPrice(3000)).toBe(3000);
     expect(() => normalizeShopMonthlyPrice(-1)).toThrow();
     expect(() => normalizeShopMonthlyPrice(100.5)).toThrow();
+  });
+});
+
+describe('ガチャ設定（gachaEnabled / gachaPrizes）', () => {
+  it('ON/OFF は true のみ有効で、未指定はオフに倒す', () => {
+    expect(parseGachaEnabled(true)).toBe(true);
+    expect(parseGachaEnabled(false)).toBe(false);
+    expect(parseGachaEnabled(undefined)).toBe(false);
+    expect(parseGachaEnabled('true')).toBe(false);
+    expect(normalizeGachaEnabled(undefined)).toBe(false);
+    expect(normalizeGachaEnabled(true)).toBe(true);
+    expect(() => normalizeGachaEnabled('yes')).toThrow('ガチャの設定形式が不正です');
+  });
+
+  it('等位設定は昇順に正規化し、空の枠は読み飛ばす', () => {
+    expect(
+      normalizeGachaPrizes([
+        { rank: 2, name: 'お菓子', probability: 20, stock: null },
+        { rank: 1, name: 'お守り', probability: 10, stock: 5 },
+        { rank: 3, name: '', probability: 0, stock: null },
+      ]),
+    ).toEqual([
+      { rank: 1, name: 'お守り', probability: 10, stock: 5 },
+      { rank: 2, name: 'お菓子', probability: 20, stock: null },
+    ]);
+    expect(normalizeGachaPrizes(undefined)).toEqual([]);
+  });
+
+  it('等位は1〜10・重複なし、確率合計は100以下でなければ throw', () => {
+    expect(() =>
+      normalizeGachaPrizes([{ rank: 11, name: 'x', probability: 10, stock: null }]),
+    ).toThrow('ガチャの等位は1〜10で指定してください');
+    expect(() =>
+      normalizeGachaPrizes([
+        { rank: 1, name: 'a', probability: 10, stock: null },
+        { rank: 1, name: 'b', probability: 10, stock: null },
+      ]),
+    ).toThrow('ガチャの等位が重複しています');
+    expect(() =>
+      normalizeGachaPrizes([
+        { rank: 1, name: 'a', probability: 60, stock: null },
+        { rank: 2, name: 'b', probability: 50, stock: null },
+      ]),
+    ).toThrow('ガチャの当選確率の合計は100%以内にしてください');
+  });
+
+  it('確率が0より大きい等位には景品名が必須で、不正な数値は throw', () => {
+    expect(() =>
+      normalizeGachaPrizes([{ rank: 1, name: '', probability: 10, stock: null }]),
+    ).toThrow('1等の景品名を入力してください');
+    expect(() =>
+      normalizeGachaPrizes([{ rank: 1, name: 'a', probability: 101, stock: null }]),
+    ).toThrow('ガチャの当選確率は0〜100の整数で指定してください');
+    expect(() =>
+      normalizeGachaPrizes([{ rank: 1, name: 'a', probability: 10, stock: -1 }]),
+    ).toThrow('ガチャの当選本数は0以上の整数か、無制限で指定してください');
+  });
+
+  it('読み取りは不正な要素を落として昇順に返す', () => {
+    expect(parseGachaPrizes(undefined)).toEqual([]);
+    expect(
+      parseGachaPrizes([
+        { rank: 2, name: 'b', probability: 20, stock: null },
+        { rank: 99, name: 'x', probability: 10, stock: null },
+        { rank: 1, name: 'a', probability: '10', stock: null },
+        { rank: 1, name: 'a', probability: 10, stock: 3 },
+        { rank: 1, name: 'dup', probability: 10, stock: null },
+      ]),
+    ).toEqual([
+      { rank: 1, name: 'a', probability: 10, stock: 3 },
+      { rank: 2, name: 'b', probability: 20, stock: null },
+    ]);
+  });
+
+  it('景品に影響する変更の判定（AI編集の確認ルール用）', () => {
+    const before = {
+      gachaEnabled: true,
+      gachaPrizes: [{ rank: 1, name: 'a', probability: 10, stock: null }],
+    };
+    expect(gachaSettingsChangeAffectsPrizes(before, { ...before })).toBe(false);
+    expect(
+      gachaSettingsChangeAffectsPrizes(before, { ...before, gachaEnabled: false }),
+    ).toBe(true);
+    expect(
+      gachaSettingsChangeAffectsPrizes(before, {
+        ...before,
+        gachaPrizes: [{ rank: 1, name: 'a', probability: 20, stock: null }],
+      }),
+    ).toBe(true);
+    expect(
+      gachaSettingsChangeAffectsPrizes(before, {
+        ...before,
+        gachaPrizes: [{ rank: 1, name: 'b', probability: 10, stock: null }],
+      }),
+    ).toBe(true);
   });
 });

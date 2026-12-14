@@ -51,6 +51,9 @@ export async function GET(
       adsSlots: event.adsSlots,
       adsApplicationEnabled: event.adsApplicationEnabled,
       portalEnabled: event.portalEnabled,
+      // ガチャの設定（等位は /gacha で読み書きする）。
+      gachaEnabled: event.gachaEnabled,
+      gachaPrizes: event.gachaPrizes,
     },
     siteSettings: pickAiSiteSettings(event),
     counts: {

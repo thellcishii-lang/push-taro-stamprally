@@ -14,12 +14,16 @@ const BASE: VisitorTileInput = {
   hasStampCard: false,
   stampRemaining: 0,
   myClaimsCount: 0,
+  gachaCouponCount: 0,
   couponsCount: 0,
   noticesCount: 0,
   reviewableShopsCount: 0,
   loginBonusEnabled: false,
   loginBonusCountInCycle: 0,
   loginBonusGoalDays: 7,
+  gachaEnabled: false,
+  gachaDrawn: false,
+  gachaWon: false,
   infoPdfsCount: 0,
   linksCount: 0,
   adsEnabled: false,
@@ -130,6 +134,7 @@ describe('buildVisitorTiles', () => {
         noticesCount: 1,
         reviewableShopsCount: 1,
         loginBonusEnabled: true,
+        gachaEnabled: true,
         infoPdfsCount: 1,
         linksCount: 1,
         adsEnabled: true,
@@ -143,6 +148,7 @@ describe('buildVisitorTiles', () => {
       'notices',
       'reviews',
       'login-bonus',
+      'gacha',
       'chat',
       'pdf',
       'links',
@@ -150,6 +156,51 @@ describe('buildVisitorTiles', () => {
       'qr',
       'language',
     ]);
+  });
+
+  it('ガチャタイルは有効な会員にだけプレゼントアイコンで出る', () => {
+    expect(ids({ gachaEnabled: true })).toEqual(['language']);
+    const tiles = buildVisitorTiles({
+      ...BASE,
+      memberVisible: true,
+      gachaEnabled: true,
+    });
+    const gacha = tiles.find((t) => t.id === 'gacha');
+    expect(gacha?.kind).toBe('section');
+    expect(gacha?.icon).toBe('🎁');
+    expect(gacha?.labelKey).toBe('gachaTitle');
+    expect(gacha?.meta).toEqual({ type: 'gacha', drawn: false, won: false });
+  });
+
+  it('ガチャの補助行は抽選・当選の状態を持つ', () => {
+    const tiles = buildVisitorTiles({
+      ...BASE,
+      memberVisible: true,
+      gachaEnabled: true,
+      gachaDrawn: true,
+      gachaWon: true,
+    });
+    expect(tiles.find((t) => t.id === 'gacha')?.meta).toEqual({
+      type: 'gacha',
+      drawn: true,
+      won: true,
+    });
+  });
+
+  it('ガチャ当選クーポンだけでも取得済みクーポンのタイルが出て件数に足される', () => {
+    const tiles = buildVisitorTiles({
+      ...BASE,
+      memberVisible: true,
+      myClaimsCount: 2,
+      gachaCouponCount: 1,
+    });
+    expect(tiles.find((t) => t.id === 'my-coupons')?.meta).toEqual({
+      type: 'count',
+      count: 3,
+    });
+    expect(
+      ids({ memberVisible: true, myClaimsCount: 0, gachaCouponCount: 1 }),
+    ).toContain('my-coupons');
   });
 });
 

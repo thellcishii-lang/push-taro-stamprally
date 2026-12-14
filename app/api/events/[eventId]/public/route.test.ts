@@ -62,6 +62,8 @@ function eventWith(partial: Record<string, unknown>) {
     siteSeoTitle: null,
     siteSeoDescription: null,
     siteSeoKeywords: null,
+    gachaEnabled: false,
+    gachaPrizes: [],
     chat: emptySiteChatSettings(),
     ...partial,
   };
@@ -409,6 +411,32 @@ describe('GET /api/events/[eventId]/public', () => {
     const data = await response.json();
     expect(data.event.openChat).toEqual({ enabled: false, messages: [] });
     expect(mocks.listOpenChatMessages).not.toHaveBeenCalled();
+  });
+
+  it('ガチャの実施有無だけを出し、景品設定は公開しない', async () => {
+    mocks.getEvent.mockResolvedValue(
+      eventWith({
+        gachaEnabled: true,
+        gachaPrizes: [
+          { rank: 1, name: '500円引きクーポン', probability: 10, stock: 5 },
+        ],
+      }),
+    );
+    const response = await GET(new Request('http://localhost'), {
+      params: Promise.resolve({ eventId: EVENT_ID }),
+    });
+    const data = await response.json();
+    expect(data.event.gachaEnabled).toBe(true);
+    expect(data.event.gachaPrizes).toBeUndefined();
+  });
+
+  it('ガチャ未設定のプロジェクトは gachaEnabled が false になる', async () => {
+    mocks.getEvent.mockResolvedValue(eventWith({}));
+    const response = await GET(new Request('http://localhost'), {
+      params: Promise.resolve({ eventId: EVENT_ID }),
+    });
+    const data = await response.json();
+    expect(data.event.gachaEnabled).toBe(false);
   });
 
 });

@@ -56,6 +56,9 @@ export function pickCelebrationCoupon<T extends CelebrationCouponLike>(
 ): T | null {
   let best: T | null = null;
   for (const coupon of freeCoupons) {
+    // ガチャ当選クーポンはスタンプ達成のお祝い対象ではない
+    // （ガチャ側の当選演出が担う。スタンプ達成とは分ける）
+    if (coupon.kind === 'gacha') continue;
     if (coupon.status !== 'active') continue;
     if (isCelebrated(coupon.id)) continue;
     if (
