@@ -51,6 +51,7 @@ import { themeCssVars, themePalette } from '@/lib/theme-color';
 import PoweredByFooter from '@/components/PoweredByFooter';
 import StampCelebration from '@/components/StampCelebration';
 import { GachaSection } from '@/components/GachaSection';
+import { VisitorAuthenticatorLink } from '@/components/VisitorAuthenticatorLink';
 import type { GachaView } from '@/lib/event-gacha';
 import { useEventHomeIcon } from '@/components/EventHomeIcon';
 import { resolveBandDisplayName } from '@/lib/event';
@@ -2394,6 +2395,18 @@ export default function EventVisitorPage() {
               );
             })}
           </div>
+          {/* 機種変更にそなえる Authenticator 連携の入口。言語タイルは
+              登録前でも常時開けるため、新しい端末（未登録）でも引き継ぎの
+              入口に届く。連携は任意で、登録フローには干渉しない。SMS 認証
+              （電話番号キー）のプロジェクトは電話番号が本人キーのため
+              対象外。 */}
+          {event.smsAuthEnabled !== true && (
+            <VisitorAuthenticatorLink
+              locale={locale}
+              mode={phase === 'done' ? 'registered' : 'unregistered'}
+              accent={VIOLET}
+            />
+          )}
         </div>
       )}
 

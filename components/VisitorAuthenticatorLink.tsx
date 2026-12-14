@@ -1,0 +1,620 @@
+'use client';
+
+// components/VisitorAuthenticatorLink.tsx
+// Authenticator 連携の入口（参加者画面）。
+//
+// 本家（Push-taro本体）の AuthenticatorLink と同じ作法:
+//   - トグル1つ＋認証画面（モーダル）1つに統一する。
+//       初めての人 … QRコード表示＋6桁コード入力 → 連携が付く
+//       機種変更の人 … 復旧ID＋6桁コード入力 → 以前の情報が移動して蘇る
+//   - オフにする = 連携の解除（確認を挟み、サーバー側の種を削除する）
+//   - 連携は任意。登録フローには干渉しない（認証の初期化は操作時にだけ行う）。
+//
+// スタンプラリー側の事情に合わせた点:
+//   - 匿名サインインは lib/visitor-session の ensureVisitorUser に一本化する
+//     （セッション枠の共用事故を避けるため、ここから直接 signInAnonymously
+//     を呼ぶことは絶対にしない）。
+//   - SMS 認証（電話番号キー）のプロジェクトでは表示しない（呼び出し側で
+//     出し分ける。電話番号が本人キーのため引き継ぎ自体が不要で、匿名
+//     サインインで電話認証セッションを上書きする事故も避ける）。
+//   - 主色はプロジェクトのテーマ色に合わせ、呼び出し側から accent で受ける。
+//   - 文面は4言語辞書（lib/ui-text.ts）から引く。
+//   - 引き継ぎが成功したら、閉じる時に画面を読み直す（本人キーが新しい
+//     端末のものに切り替わり、登録状態の判定をやり直すため）。
+import { useEffect, useRef, useState } from 'react';
+import { onAuthStateChanged, type User } from 'firebase/auth';
+import { QRCodeSVG } from 'qrcode.react';
+import { auth } from '@/lib/firebase-client';
+import { ensureVisitorUser } from '@/lib/visitor-session';
+import { uiText } from '@/lib/ui-text';
+import type { Locale } from '@/lib/i18n';
+
+const DEFAULT_ACCENT = '#8B5E34';
+const ON_GREEN = '#16a34a';
+
+type Props = {
+  locale: Locale;
+  /** registered: 登録済みビュー用（案内文つき） / unregistered: 登録前用（引き継ぎ入口のみ） */
+  mode: 'registered' | 'unregistered';
+  /** 主色（プロジェクトのテーマ色。CSS 変数文字列も可） */
+  accent?: string;
+};
+
+type LinkState = 'loading' | 'off' | 'on';
+type Branch = 'link' | 'recover';
+
+const cardStyle: React.CSSProperties = {
+  backgroundColor: '#ffffff',
+  border: '1px solid #e2e8f0',
+  borderRadius: 18,
+  boxShadow: '0 2px 10px rgba(15, 23, 42, 0.07)',
+  padding: 16,
+  marginTop: 16,
+  textAlign: 'left',
+};
+
+const inputStyle: React.CSSProperties = {
+  width: '100%',
+  padding: 12,
+  textAlign: 'center',
+  fontSize: 17,
+  letterSpacing: 2,
+  border: '1px solid #cbd5e1',
+  borderRadius: 12,
+  backgroundColor: '#f8fafc',
+  outline: 'none',
+  boxSizing: 'border-box',
+};
+
+const primaryButtonStyle: React.CSSProperties = {
+  width: '100%',
+  padding: '12px 0',
+  color: '#ffffff',
+  fontWeight: 700,
+  border: 'none',
+  borderRadius: 12,
+  fontSize: 14,
+  cursor: 'pointer',
+};
+
+const ghostButtonStyle: React.CSSProperties = {
+  width: '100%',
+  padding: '12px 0',
+  backgroundColor: '#f1f5f9',
+  color: '#475569',
+  fontWeight: 700,
+  border: 'none',
+  borderRadius: 12,
+  fontSize: 14,
+  cursor: 'pointer',
+};
+
+export function VisitorAuthenticatorLink({ locale, mode, accent = DEFAULT_ACCENT }: Props) {
+  const t = (key: Parameters<typeof uiText>[1], values?: Record<string, string>) =>
+    uiText(locale, key, values);
+
+  const [linkState, setLinkState] = useState<LinkState>('loading');
+  const [linkedRecoveryId, setLinkedRecoveryId] = useState<string | null>(null);
+
+  const [modalOpen, setModalOpen] = useState(false);
+  const [branch, setBranch] = useState<Branch>(mode === 'unregistered' ? 'recover' : 'link');
+  const [setup, setSetup] = useState<{ recoveryId: string; otpauthUri: string; secretBase32: string } | null>(null);
+  const [secretCopied, setSecretCopied] = useState(false);
+  const [linkCode, setLinkCode] = useState('');
+  const [recoverId, setRecoverId] = useState('');
+  const [recoverCode, setRecoverCode] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [doneMessage, setDoneMessage] = useState('');
+  const [recovered, setRecovered] = useState(false);
+
+  const [unlinkConfirmOpen, setUnlinkConfirmOpen] = useState(false);
+
+  const identityRef = useRef<Promise<User> | null>(null);
+
+  // 端末の本人セッションを用意する（無ければ端末認証でサインイン）
+  const ensureIdentity = (): Promise<User> => {
+    if (!identityRef.current) {
+      identityRef.current = (async () => {
+        const user = await ensureVisitorUser(auth);
+        if (!user) throw new Error(t('authGenericError'));
+        return user;
+      })();
+    }
+    return identityRef.current;
+  };
+
+  const callApi = async (path: string, body: Record<string, unknown> = {}): Promise<any> => {
+    const user = await ensureIdentity();
+    const token = await user.getIdToken();
+    const res = await fetch(path, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(body),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(typeof data.error === 'string' && data.error ? data.error : t('authGenericError'));
+    }
+    return data;
+  };
+
+  // 連携状態の取得（サインイン済みの場合のみ。未サインインならオフ扱い）
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      if (!user) {
+        setLinkState('off');
+        return;
+      }
+      try {
+        const token = await user.getIdToken();
+        const res = await fetch('/api/authenticator/status', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body: '{}',
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok) {
+          setLinkState(data.linked ? 'on' : 'off');
+          setLinkedRecoveryId(data.recoveryId || null);
+        } else {
+          setLinkState('off');
+        }
+      } catch {
+        setLinkState('off');
+      }
+    });
+    return () => unsubscribe();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // 認証画面を開く（トグルをオンにした時）
+  const openAuthModal = () => {
+    setError('');
+    setDoneMessage('');
+    setRecovered(false);
+    setBranch(mode === 'unregistered' ? 'recover' : 'link');
+    setModalOpen(true);
+  };
+
+  // 初めての人: QR の準備（モーダル表示中に1回だけ発行する）
+  useEffect(() => {
+    if (!modalOpen || branch !== 'link' || setup || doneMessage) return;
+    let cancelled = false;
+    (async () => {
+      setBusy(true);
+      setError('');
+      try {
+        const data = await callApi('/api/authenticator/start');
+        if (!cancelled) {
+          setSetup({ recoveryId: data.recoveryId, otpauthUri: data.otpauthUri, secretBase32: data.secretBase32 });
+        }
+      } catch (err: any) {
+        if (!cancelled) setError(err.message);
+      } finally {
+        if (!cancelled) setBusy(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [modalOpen, branch]);
+
+  // セットアップキーのコピー（失敗時は表示中のテキストを選択してもらう）
+  const handleCopySecret = async () => {
+    if (!setup) return;
+    try {
+      await navigator.clipboard.writeText(setup.secretBase32);
+      setSecretCopied(true);
+      setTimeout(() => setSecretCopied(false), 2000);
+    } catch {
+      setSecretCopied(false);
+    }
+  };
+
+  const handleConfirmLink = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      const data = await callApi('/api/authenticator/confirm', { code: linkCode });
+      setLinkState('on');
+      setLinkedRecoveryId(data.recoveryId || setup?.recoveryId || null);
+      setDoneMessage(t('authLinkDone'));
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRecover = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      await callApi('/api/authenticator/recover', {
+        recoveryId: recoverId,
+        code: recoverCode,
+      });
+      setLinkState('on');
+      setLinkedRecoveryId(recoverId);
+      setRecovered(true);
+      setDoneMessage(t('authRecoverDone'));
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleUnlink = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      await callApi('/api/authenticator/unlink');
+      setLinkState('off');
+      setLinkedRecoveryId(null);
+      setSetup(null);
+      setUnlinkConfirmOpen(false);
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleToggle = () => {
+    if (linkState === 'loading' || busy) return;
+    if (linkState === 'on') {
+      setError('');
+      setUnlinkConfirmOpen(true);
+    } else {
+      openAuthModal();
+    }
+  };
+
+  const closeModal = () => {
+    setModalOpen(false);
+    setLinkCode('');
+    setRecoverCode('');
+    setError('');
+    // 連携が付かなかった場合は、次に開いた時に QR を発行し直す
+    if (linkState !== 'on') setSetup(null);
+    // 引き継ぎ後は本人キーが切り替わっているため、画面を読み直して
+    // 登録状態の判定からやり直す
+    if (recovered) window.location.reload();
+  };
+
+  const isOn = linkState === 'on';
+
+  return (
+    <div style={cardStyle}>
+      <h3 style={{ fontWeight: 800, fontSize: 14, margin: '0 0 8px', color: '#1e293b' }}>
+        {t('authTitle')}
+      </h3>
+      <p style={{ fontSize: 12, color: '#475569', lineHeight: 1.7, margin: '0 0 4px' }}>
+        {mode === 'registered' ? t('authIntroRegistered') : t('authIntroUnregistered')}
+      </p>
+      <p style={{ fontSize: 11, color: '#94a3b8', margin: '0 0 14px' }}>{t('authAppNote')}</p>
+
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+        <div>
+          <span style={{ fontSize: 14, fontWeight: 700, color: '#1e293b' }}>{t('authToggleLabel')}</span>
+          <span
+            style={{
+              marginLeft: 8,
+              fontSize: 11,
+              fontWeight: 700,
+              padding: '2px 8px',
+              borderRadius: 999,
+              backgroundColor: isOn ? '#dcfce7' : '#f1f5f9',
+              color: isOn ? '#15803d' : '#64748b',
+            }}
+          >
+            {linkState === 'loading' ? t('authStatusLoading') : isOn ? t('authStatusOn') : t('authStatusOff')}
+          </span>
+          {isOn && linkedRecoveryId && (
+            <p style={{ fontSize: 11, color: '#94a3b8', margin: '4px 0 0' }}>
+              {t('authRecoveryIdLine', { id: linkedRecoveryId })}
+            </p>
+          )}
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={isOn}
+          aria-label={t('authToggleLabel')}
+          onClick={handleToggle}
+          disabled={linkState === 'loading'}
+          style={{
+            position: 'relative',
+            width: 56,
+            height: 32,
+            borderRadius: 999,
+            border: 'none',
+            transition: 'background-color 0.2s',
+            flexShrink: 0,
+            backgroundColor: isOn ? ON_GREEN : '#cbd5e1',
+            opacity: linkState === 'loading' ? 0.5 : 1,
+            cursor: 'pointer',
+          }}
+        >
+          <span
+            style={{
+              position: 'absolute',
+              top: 4,
+              left: isOn ? 28 : 4,
+              width: 24,
+              height: 24,
+              backgroundColor: '#ffffff',
+              borderRadius: '50%',
+              boxShadow: '0 1px 3px rgba(15, 23, 42, 0.3)',
+              transition: 'left 0.2s',
+            }}
+          />
+        </button>
+      </div>
+
+      {/* 認証画面（モーダル） */}
+      {modalOpen && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(0, 0, 0, 0.7)',
+            zIndex: 100,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 20,
+          }}
+          onClick={closeModal}
+        >
+          <div
+            style={{
+              backgroundColor: '#ffffff',
+              borderRadius: 24,
+              padding: 24,
+              maxWidth: 380,
+              width: '100%',
+              boxShadow: '0 20px 50px rgba(15, 23, 42, 0.35)',
+              maxHeight: '90vh',
+              overflowY: 'auto',
+              boxSizing: 'border-box',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 style={{ fontWeight: 800, fontSize: 16, margin: '0 0 12px', textAlign: 'center', color: '#1e293b' }}>
+              {t('authModalTitle')}
+            </h3>
+
+            {doneMessage ? (
+              <div style={{ textAlign: 'center' }}>
+                <div style={{ fontSize: 38, marginBottom: 10 }}>✅</div>
+                <p style={{ fontSize: 14, fontWeight: 700, color: '#1e293b', margin: '0 0 16px' }}>{doneMessage}</p>
+                <button onClick={closeModal} style={{ ...primaryButtonStyle, backgroundColor: accent }}>
+                  {t('authClose')}
+                </button>
+              </div>
+            ) : (
+              <>
+                <div style={{ display: 'flex', backgroundColor: '#e2e8f0', padding: 4, borderRadius: 12, marginBottom: 16 }}>
+                  <button
+                    onClick={() => { setBranch('link'); setError(''); }}
+                    style={{
+                      flex: 1,
+                      padding: '8px 0',
+                      fontSize: 12,
+                      fontWeight: 700,
+                      border: 'none',
+                      borderRadius: 9,
+                      cursor: 'pointer',
+                      backgroundColor: branch === 'link' ? '#ffffff' : 'transparent',
+                      boxShadow: branch === 'link' ? '0 1px 3px rgba(15, 23, 42, 0.15)' : 'none',
+                      color: branch === 'link' ? '#1e293b' : '#64748b',
+                    }}
+                  >
+                    {t('authBranchFirst')}
+                  </button>
+                  <button
+                    onClick={() => { setBranch('recover'); setError(''); }}
+                    style={{
+                      flex: 1,
+                      padding: '8px 0',
+                      fontSize: 12,
+                      fontWeight: 700,
+                      border: 'none',
+                      borderRadius: 9,
+                      cursor: 'pointer',
+                      backgroundColor: branch === 'recover' ? '#ffffff' : 'transparent',
+                      boxShadow: branch === 'recover' ? '0 1px 3px rgba(15, 23, 42, 0.15)' : 'none',
+                      color: branch === 'recover' ? '#1e293b' : '#64748b',
+                    }}
+                  >
+                    {t('authBranchRecover')}
+                  </button>
+                </div>
+
+                {branch === 'link' ? (
+                  <div>
+                    <p style={{ fontSize: 12, color: '#475569', lineHeight: 1.7, margin: '0 0 12px' }}>
+                      {t('authLinkIntro')}
+                    </p>
+                    {setup ? (
+                      <>
+                        <div style={{ backgroundColor: '#faf6f0', padding: 16, borderRadius: 16, textAlign: 'center', marginBottom: 12 }}>
+                          <QRCodeSVG value={setup.otpauthUri} size={176} />
+                        </div>
+                        <p style={{ textAlign: 'center', fontSize: 12, color: '#64748b', margin: '0 0 4px' }}>
+                          {t('authRecoveryIdCaption')}
+                        </p>
+                        <p style={{ textAlign: 'center', fontFamily: 'monospace', fontWeight: 700, fontSize: 18, letterSpacing: 3, color: '#1e293b', margin: '0 0 16px' }}>
+                          {setup.recoveryId}
+                        </p>
+                        <div style={{ backgroundColor: '#faf6f0', padding: 16, borderRadius: 16, marginBottom: 16 }}>
+                          <p style={{ fontSize: 12, fontWeight: 700, color: '#1e293b', margin: '0 0 8px' }}>
+                            {t('authSetupKeyTitle')}
+                          </p>
+                          <p style={{ fontSize: 11, color: '#475569', lineHeight: 1.7, margin: '0 0 12px' }}>
+                            {t('authSetupKeyBody')}
+                          </p>
+                          <p style={{ fontFamily: 'monospace', fontWeight: 700, fontSize: 15, letterSpacing: 2, color: '#1e293b', wordBreak: 'break-all', margin: '0 0 12px' }}>
+                            {setup.secretBase32.replace(/(.{4})/g, '$1 ').trim()}
+                          </p>
+                          <button
+                            type="button"
+                            onClick={handleCopySecret}
+                            style={{
+                              padding: '8px 16px',
+                              backgroundColor: '#ffffff',
+                              border: '1px solid #e7ddd0',
+                              color: accent,
+                              fontSize: 12,
+                              fontWeight: 700,
+                              borderRadius: 9,
+                              cursor: 'pointer',
+                            }}
+                          >
+                            {secretCopied ? t('authCopied') : t('authCopy')}
+                          </button>
+                        </div>
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          autoComplete="one-time-code"
+                          value={linkCode}
+                          onChange={(e) => setLinkCode(e.target.value)}
+                          placeholder={t('authCodePlaceholder')}
+                          style={{ ...inputStyle, marginBottom: 12 }}
+                        />
+                        <button
+                          onClick={handleConfirmLink}
+                          disabled={busy || linkCode.replace(/\s/g, '').length !== 6}
+                          style={{
+                            ...primaryButtonStyle,
+                            backgroundColor: busy || linkCode.replace(/\s/g, '').length !== 6 ? '#cbd5e1' : accent,
+                          }}
+                        >
+                          {busy ? t('authBusyConfirm') : t('authLinkButton')}
+                        </button>
+                      </>
+                    ) : (
+                      <p style={{ textAlign: 'center', fontSize: 14, color: '#94a3b8', padding: '32px 0', margin: 0 }}>
+                        {busy ? t('authPreparing') : t('authQrFailed')}
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <div>
+                    <p style={{ fontSize: 12, color: '#475569', lineHeight: 1.7, margin: '0 0 12px' }}>
+                      {t('authRecoverIntro')}
+                    </p>
+                    <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: '#64748b', marginBottom: 4 }}>
+                      {t('authRecoveryIdInputLabel')}
+                    </label>
+                    <input
+                      type="text"
+                      value={recoverId}
+                      onChange={(e) => setRecoverId(e.target.value)}
+                      placeholder={t('authRecoveryIdPlaceholder')}
+                      style={{ ...inputStyle, fontFamily: 'monospace', fontSize: 15, marginBottom: 12 }}
+                    />
+                    <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: '#64748b', marginBottom: 4 }}>
+                      {t('authCodeLabel')}
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      value={recoverCode}
+                      onChange={(e) => setRecoverCode(e.target.value)}
+                      placeholder={t('authCodePlaceholder')}
+                      style={{ ...inputStyle, marginBottom: 12 }}
+                    />
+                    <div style={{ backgroundColor: '#fffbeb', border: '1px solid #fde68a', borderRadius: 12, padding: 12, marginBottom: 12 }}>
+                      <p style={{ fontSize: 11, color: '#92400e', fontWeight: 700, lineHeight: 1.7, margin: 0 }}>
+                        {t('authRecoverWarning')}
+                      </p>
+                    </div>
+                    <button
+                      onClick={handleRecover}
+                      disabled={busy || !recoverId.trim() || recoverCode.replace(/\s/g, '').length !== 6}
+                      style={{
+                        ...primaryButtonStyle,
+                        backgroundColor:
+                          busy || !recoverId.trim() || recoverCode.replace(/\s/g, '').length !== 6 ? '#cbd5e1' : accent,
+                      }}
+                    >
+                      {busy ? t('authBusyConfirm') : t('authRecoverButton')}
+                    </button>
+                  </div>
+                )}
+
+                {error && (
+                  <p style={{ fontSize: 12, color: '#dc2626', fontWeight: 700, marginTop: 12, textAlign: 'center' }}>{error}</p>
+                )}
+                <button onClick={closeModal} style={{ ...ghostButtonStyle, marginTop: 12 }}>
+                  {t('authCancel')}
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* 解除の確認 */}
+      {unlinkConfirmOpen && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(0, 0, 0, 0.7)',
+            zIndex: 100,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 20,
+          }}
+          onClick={() => setUnlinkConfirmOpen(false)}
+        >
+          <div
+            style={{
+              backgroundColor: '#ffffff',
+              borderRadius: 24,
+              padding: 24,
+              maxWidth: 320,
+              width: '100%',
+              textAlign: 'center',
+              boxShadow: '0 20px 50px rgba(15, 23, 42, 0.35)',
+              boxSizing: 'border-box',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 style={{ fontWeight: 800, fontSize: 16, margin: '0 0 8px', color: '#1e293b' }}>{t('authUnlinkTitle')}</h3>
+            <p style={{ fontSize: 12, color: '#64748b', lineHeight: 1.7, margin: '0 0 16px' }}>{t('authUnlinkBody')}</p>
+            {error && (
+              <p style={{ fontSize: 12, color: '#dc2626', fontWeight: 700, margin: '0 0 12px' }}>{error}</p>
+            )}
+            <button
+              onClick={handleUnlink}
+              disabled={busy}
+              style={{
+                ...primaryButtonStyle,
+                backgroundColor: busy ? '#cbd5e1' : '#dc2626',
+                marginBottom: 8,
+              }}
+            >
+              {busy ? t('authUnlinkBusy') : t('authUnlinkButton')}
+            </button>
+            <button onClick={() => setUnlinkConfirmOpen(false)} style={ghostButtonStyle}>
+              {t('authCancel')}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
