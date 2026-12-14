@@ -13,6 +13,8 @@ const mocks = vi.hoisted(() => ({
   getAdvertiserPageState: vi.fn(),
   saveAdvertiserPage: vi.fn(),
   recordAiEditLog: vi.fn(),
+  updateExhibitorChatComment: vi.fn(),
+  updateExhibitorChatIconUrl: vi.fn(),
 }));
 
 vi.mock('@/lib/firebase-admin', () => ({ db: {} }));
@@ -38,6 +40,14 @@ vi.mock('@/lib/event-ads', async (importOriginal) => {
 vi.mock('@/lib/event-ai-edit', () => ({
   recordAiEditLog: mocks.recordAiEditLog,
 }));
+vi.mock('@/lib/event-coupon', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/event-coupon')>();
+  return {
+    ...actual,
+    updateExhibitorChatComment: mocks.updateExhibitorChatComment,
+    updateExhibitorChatIconUrl: mocks.updateExhibitorChatIconUrl,
+  };
+});
 
 import { GET, PATCH } from './route';
 
@@ -72,6 +82,8 @@ function guard(kind: 'shop' | 'advertiser') {
       id: EXHIBITOR_ID,
       kind,
       name: kind === 'advertiser' ? '協賛社A' : 'お店A',
+      chatComment: '現在のひとこと',
+      chatIconUrl: null,
     },
   };
 }
@@ -213,5 +225,49 @@ describe('PATCH /api/ai/v1/me/profile（協賛）', () => {
     const res = await PATCH(patchRequest({ pageStyle: 'fancy' }));
     expect(res.status).toBe(400);
     expect(mocks.saveAdvertiserPage).not.toHaveBeenCalled();
+  });
+});
+
+describe('チャットのひとこと・アイコン（参加店のみ）', () => {
+  it('chatComment だけの PATCH で保存され、店舗プロフィールは触らない', async () => {
+    mocks.requireExhibitorAiKey.mockResolvedValue(guard('shop'));
+    const response = await PATCH(
+      patchRequest({ chatComment: ' よろしくお願いします ' }),
+    );
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.profile.chatComment).toBe('よろしくお願いします');
+    expect(body.summary).toContain('chatComment');
+    expect(mocks.updateExhibitorChatComment).toHaveBeenCalledWith(
+      EVENT_ID,
+      EXHIBITOR_ID,
+      'よろしくお願いします',
+    );
+    expect(mocks.updateShopProfile).not.toHaveBeenCalled();
+    expect(mocks.recordAiEditLog).toHaveBeenCalled();
+  });
+
+  it('chatIconUrl は https のみ受け付け、http は 400', async () => {
+    mocks.requireExhibitorAiKey.mockResolvedValue(guard('shop'));
+    const ok = await PATCH(
+      patchRequest({ chatIconUrl: 'https://example.com/icon.png' }),
+    );
+    expect(ok.status).toBe(200);
+    expect(mocks.updateExhibitorChatIconUrl).toHaveBeenCalledWith(
+      EVENT_ID,
+      EXHIBITOR_ID,
+      'https://example.com/icon.png',
+    );
+    const ng = await PATCH(
+      patchRequest({ chatIconUrl: 'http://example.com/icon.png' }),
+    );
+    expect(ng.status).toBe(400);
+  });
+
+  it('協賛が chatComment を送ると 400 で保存されない', async () => {
+    mocks.requireExhibitorAiKey.mockResolvedValue(guard('advertiser'));
+    const response = await PATCH(patchRequest({ chatComment: 'こんにちは' }));
+    expect(response.status).toBe(400);
+    expect(mocks.updateExhibitorChatComment).not.toHaveBeenCalled();
   });
 });

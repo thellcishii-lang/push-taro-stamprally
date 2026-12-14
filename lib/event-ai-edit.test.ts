@@ -26,7 +26,7 @@ import {
   summarizeSiteSettingsDiff,
   verifyAiEditKey,
 } from './event-ai-edit';
-import type { SiteSettings } from './event-site';
+import { emptySiteChatSettings, type SiteSettings } from './event-site';
 
 // ---- フェイク Firestore（参照チェーンつき） ----
 
@@ -216,6 +216,7 @@ describe('summarizeSiteSettingsDiff（差分要約）', () => {
     themeColor: null,
     siteNotes: [],
     topBlocks: [],
+    chat: emptySiteChatSettings(),
   };
 
   it('変更が無ければ空', () => {
@@ -246,10 +247,10 @@ describe('summarizeSiteSettingsDiff（差分要約）', () => {
     ]);
   });
 
-  it('pickAiSiteSettings は表示内容の8項目だけを取り出す', () => {
+  it('pickAiSiteSettings は表示内容の9項目だけを取り出す（チャットは読み取りだけ）', () => {
     const picked = pickAiSiteSettings(base);
     expect(picked).toEqual(base);
-    expect(Object.keys(picked)).toHaveLength(8);
+    expect(Object.keys(picked)).toHaveLength(9);
   });
 });
 
@@ -281,6 +282,7 @@ describe('SEO設定（pickAiSiteSeo / summarizeSiteSeoDiff）', () => {
       'SEOの説明文を自動生成に戻しました',
     ]);
   });
+
 });
 
 // ---- Firestore 連携 ----

@@ -4,9 +4,15 @@
 // スタンプラリーでは終了してもデータ（スタンプ・レビュー等）は残す。
 // EVENT の終了処理のようなデータ消去は一切しない
 // （削除したい場合は終了後に DELETE で行う）。
+// チャットだけは、ポータル連携済みの本人の問い合わせを
+// portalChatThreads へ写して残す（終了後もポータルで見られるように
+// するため。元のスレッドは消さない）。写しに失敗しても終了自体は
+// 止めない（プロジェクトのデータは残るため、後からでも写せる）。
 import { NextResponse } from 'next/server';
 import { getUidFromRequest } from '@/lib/event-auth';
 import { getEvent, updateEvent } from '@/lib/event-store';
+import { archivePortalLinkedEventChats } from '@/lib/portal-chat-archive';
+import { DEFAULT_DELETE_BUDGET } from '@/lib/event-reset';
 
 export const dynamic = 'force-dynamic';
 
@@ -42,6 +48,15 @@ export async function POST(
   try {
     await updateEvent(eventId, { status: 'ended' });
     const updated = await getEvent(eventId);
+    if (updated) {
+      try {
+        await archivePortalLinkedEventChats(updated, DEFAULT_DELETE_BUDGET, {
+          deleteOriginals: false,
+        });
+      } catch (error) {
+        console.warn('[END] チャットのポータル保持に失敗:', error);
+      }
+    }
     return NextResponse.json({ event: updated });
   } catch (error) {
     return NextResponse.json(

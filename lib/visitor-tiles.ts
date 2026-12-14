@@ -6,10 +6,10 @@
 // アコーディオン式で、同時に開けるのは1つだけ（開いているタイルを
 // もう一度押すと閉じる）。
 //
-// 今後の移植（チャット＝S7、ガチャ＝S8）では、ここにタイル定義と
-// 表示条件を足し、画面側に展開ブロックを1つ足す形で増やせる。
-// チャットは S7 で入るため、この時点ではタイル自体を出さない。
-// 表示条件の判定と並び順はこのファイルが持ち、画面は描画だけを行う。
+// チャット（S7）は別ページへのリンクタイルとしてここに足した。
+// ガチャ（S8）も、ここにタイル定義と表示条件を足し、画面側に
+// 展開ブロックを1つ足す形で増やせる。表示条件の判定と並び順は
+// このファイルが持ち、画面は描画だけを行う。
 
 import type { UiTextKey } from './ui-text';
 
@@ -21,6 +21,7 @@ export type VisitorTileId =
   | 'notices'
   | 'reviews'
   | 'login-bonus'
+  | 'chat'
   | 'pdf'
   | 'links'
   | 'ads'
@@ -46,6 +47,8 @@ export interface VisitorTile {
   meta: VisitorTileMeta;
   /** リンクタイルの遷移先（セクションタイルでは undefined）。 */
   href?: string;
+  /** 未読バッジの件数（0 または未設定ならバッジを出さない）。 */
+  badge?: number;
 }
 
 /** タイルの表示判定に必要な画面側の状態。 */
@@ -84,15 +87,21 @@ export interface VisitorTileInput {
   admissionQrEnabled: boolean;
   /** 入場用QRを保存済みか（補助行の表示用）。 */
   admissionQrStored: boolean;
+  /** チャットタイルを出すか（公開情報の chat.visible）。 */
+  chatVisible: boolean;
+  /** チャットの未読合計（バッジ表示用。未取得は 0）。 */
+  chatUnreadCount: number;
 }
 
 /**
  * 表示するタイルを並び順で返す。
  *
  * 並びは「日常の中心（スタンプ・クーポン・お知らせ）→ レビュー・
- * ログインボーナス → 案内（PDF・リンク・広告）→ 入場用QR → 言語」。
- * 言語タイルは常時出す（登録前でも言語を切り替えられるように）。
- * 案内PDF・主催者リンク・広告も登録前から見える（従来の表示と同じ）。
+ * ログインボーナス → チャット → 案内（PDF・リンク・広告）→
+ * 入場用QR → 言語」。言語タイルは常時出す（登録前でも言語を
+ * 切り替えられるように）。案内PDF・主催者リンク・広告も登録前
+ * から見える（従来の表示と同じ）。チャットは登録前でも入口を
+ * 出す（公開のオープンチャットは登録前でも読めるため）。
  */
 export function buildVisitorTiles(input: VisitorTileInput): VisitorTile[] {
   const tiles: VisitorTile[] = [];
@@ -152,6 +161,17 @@ export function buildVisitorTiles(input: VisitorTileInput): VisitorTile[] {
         countInCycle: input.loginBonusCountInCycle,
         goalDays: input.loginBonusGoalDays,
       },
+    });
+  }
+  if (input.chatVisible) {
+    tiles.push({
+      id: 'chat',
+      kind: 'link',
+      icon: '💬',
+      labelKey: 'chatTitle',
+      meta: { type: 'none' },
+      href: `/e/${input.eventId}/chat`,
+      badge: input.chatUnreadCount,
     });
   }
   if (input.infoPdfsCount > 0) {

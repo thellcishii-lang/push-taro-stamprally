@@ -109,6 +109,14 @@ export interface SiteSettings {
    * トップは従来表示（ヒーローの紹介文など）のままになる。
    */
   topBlocks: SiteBlock[];
+  /**
+   * チャット（問い合わせチャット／オープンチャット）の設定。
+   * プロジェクトドキュメントのトップレベル項目 `chat` に持つ。
+   * 未設定（導入前のプロジェクト）は全オフの既定値になる。
+   * 保存口はチャット設定専用 API（/api/events/[eventId]/chat/settings）で、
+   * 特設サイト編集の保存では省略時に現在値を保持する。
+   */
+  chat: SiteChatSettings;
 }
 
 export const MAX_SITE_DESCRIPTION_LENGTH = 300;
@@ -695,7 +703,235 @@ export function parseSiteSettings(
     themeColor: parseThemeColor(source?.themeColor),
     siteNotes: parseSiteNotes(source?.siteNotes),
     topBlocks: parseSiteBlocks(source?.topBlocks),
+    chat: parseSiteChatSettings(source?.chat),
   };
+}
+
+
+// ─── チャット設定 ───
+
+/** 客↔参加店（参加店ページの問い合わせチャット）の出し方。 */
+export type ShopChatMode = 'off' | 'free' | 'paid';
+
+export interface SiteChatSettings {
+  /** マスター: チャット全体のオン／オフ */
+  enabled: boolean;
+  /** 特設サイト（本家）にチャットの入口・画面を出す */
+  displaySite: boolean;
+  /** 参加者アプリにチャットボタンを出す */
+  displayApp: boolean;
+  /** 客↔主催者（問い合わせチャット） */
+  inquiryEnabled: boolean;
+  /** サイト全体のオープンチャット */
+  openEnabled: boolean;
+  /** 客↔参加店（参加店ページの問い合わせチャット）の出し方 */
+  shopMode: ShopChatMode;
+  /** 有料時の金額（円・税別）。paid のときだけ意味を持つ */
+  shopChatPrice: number | null;
+  /** 参加店ページのオープンチャット */
+  shopOpenEnabled: boolean;
+  /** 参加店↔主催者（専用チャット） */
+  organizerShopEnabled: boolean;
+  /** 主催者の AI による自動返信を許可する（AI編集キー経由） */
+  aiAutoReply: boolean;
+  /**
+   * 主催者の「ひとこと」（LINE のステータスメッセージ相当）。
+   * チャットのトーク一覧で主催者の行に出す。主催者が管理画面の
+   * チャット設定で書く。未設定（旧ドキュメント）は空文字。
+   */
+  organizerComment: string;
+  /**
+   * 主催者のチャットアイコン画像 URL。チャットで主催者の発言や
+   * トーク一覧の主催者の行に相手へ出す。未設定（旧ドキュメント）は
+   * null で、表示側は既定の絵文字（🏮）に倒す。
+   */
+  organizerIconUrl: string | null;
+}
+
+/** 主催者のひとことの最大文字数（トーク一覧の1行に収まる長さ）。 */
+export const MAX_ORGANIZER_COMMENT_LENGTH = 60;
+
+/**
+ * ひとことの保存時検証（純粋関数）。前後の空白と改行を除き、
+ * 上限を超えたらエラー。未指定は空文字。
+ */
+export function normalizeOrganizerComment(input: unknown): string {
+  if (input === undefined || input === null) return '';
+  if (typeof input !== 'string') {
+    throw new Error('ひとことの形式が不正です');
+  }
+  const comment = input.trim().replace(/\s*\n\s*/g, ' ');
+  if (comment.length > MAX_ORGANIZER_COMMENT_LENGTH) {
+    throw new Error(
+      `ひとことは${MAX_ORGANIZER_COMMENT_LENGTH}文字以内で入力してください`,
+    );
+  }
+  return comment;
+}
+
+/** 読み取り用: ひとこと。壊れた値は空文字に倒す。 */
+export function parseOrganizerComment(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  return value
+    .trim()
+    .replace(/\s*\n\s*/g, ' ')
+    .slice(0, MAX_ORGANIZER_COMMENT_LENGTH);
+}
+
+/**
+ * 保存時検証: 主催者のチャットアイコン画像 URL（任意）。
+ * 未指定・空は「アイコンなし」（null）。値がある場合はチャット画像と
+ * 同じ規則（https の文字列・長さ上限）で検証する。
+ */
+export function normalizeOrganizerIconUrl(input: unknown): string | null {
+  if (input === undefined || input === null) return null;
+  if (typeof input !== 'string') {
+    throw new Error('アイコン画像の形式が不正です');
+  }
+  const url = input.trim();
+  if (!url) return null;
+  if (!url.startsWith('https://') || url.length > 2048) {
+    throw new Error('アイコン画像の形式が不正です');
+  }
+  return url;
+}
+
+/** 読み取り用: 主催者のチャットアイコン画像 URL。壊れた値は null に倒す。 */
+export function parseOrganizerIconUrl(value: unknown): string | null {
+  if (typeof value !== 'string' || !value) return null;
+  if (!value.startsWith('https://') || value.length > 2048) return null;
+  return value;
+}
+
+/** 有料チャットの金額の下限・上限（円）。店舗課金の金額範囲に合わせる。 */
+export const MIN_SHOP_CHAT_PRICE = 50;
+export const MAX_SHOP_CHAT_PRICE = 1_000_000;
+
+/** チャット設定の初期値（全オフ）。 */
+export function emptySiteChatSettings(): SiteChatSettings {
+  return {
+    enabled: false,
+    displaySite: false,
+    displayApp: false,
+    inquiryEnabled: false,
+    openEnabled: false,
+    shopMode: 'off',
+    shopChatPrice: null,
+    shopOpenEnabled: false,
+    organizerShopEnabled: false,
+    aiAutoReply: false,
+    organizerComment: '',
+    organizerIconUrl: null,
+  };
+}
+
+const SHOP_CHAT_MODES: readonly ShopChatMode[] = ['off', 'free', 'paid'];
+
+function normalizeShopChatPrice(input: unknown): number | null {
+  if (input === undefined || input === null) return null;
+  if (
+    typeof input !== 'number' ||
+    !Number.isInteger(input) ||
+    input < MIN_SHOP_CHAT_PRICE ||
+    input > MAX_SHOP_CHAT_PRICE
+  ) {
+    throw new Error(
+      `チャットの金額は${MIN_SHOP_CHAT_PRICE}円〜${MAX_SHOP_CHAT_PRICE}円の整数で指定してください`,
+    );
+  }
+  return input;
+}
+
+function parseShopChatPrice(value: unknown): number | null {
+  return typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value >= MIN_SHOP_CHAT_PRICE &&
+    value <= MAX_SHOP_CHAT_PRICE
+    ? value
+    : null;
+}
+
+/** 保存時検証: チャット設定。paid のときは金額が必須。 */
+export function normalizeSiteChatSettings(input: unknown): SiteChatSettings {
+  if (input === undefined || input === null) return emptySiteChatSettings();
+  const record = asRecord(input);
+  if (!record) throw new Error('チャット設定の形式が不正です');
+  const bool = (value: unknown, label: string): boolean => {
+    if (value === undefined || value === null) return false;
+    if (typeof value !== 'boolean') {
+      throw new Error(`${label}の形式が不正です`);
+    }
+    return value;
+  };
+  const shopMode = record.shopMode ?? 'off';
+  if (!SHOP_CHAT_MODES.includes(shopMode as ShopChatMode)) {
+    throw new Error('参加店チャットの設定が不正です');
+  }
+  const shopChatPrice = normalizeShopChatPrice(record.shopChatPrice);
+  if (shopMode === 'paid' && shopChatPrice === null) {
+    throw new Error('有料チャットの金額を入力してください');
+  }
+  return {
+    enabled: bool(record.enabled, 'チャットのオンオフ'),
+    displaySite: bool(record.displaySite, '特設サイト表示'),
+    displayApp: bool(record.displayApp, 'アプリ表示'),
+    inquiryEnabled: bool(record.inquiryEnabled, '問い合わせチャット'),
+    openEnabled: bool(record.openEnabled, 'オープンチャット'),
+    shopMode: shopMode as ShopChatMode,
+    shopChatPrice,
+    shopOpenEnabled: bool(record.shopOpenEnabled, '参加店オープンチャット'),
+    organizerShopEnabled: bool(
+      record.organizerShopEnabled,
+      '参加店とのチャット',
+    ),
+    aiAutoReply: bool(record.aiAutoReply, 'AI自動返信'),
+    organizerComment: normalizeOrganizerComment(record.organizerComment),
+    organizerIconUrl: normalizeOrganizerIconUrl(record.organizerIconUrl),
+  };
+}
+
+/** 読み取り用: チャット設定。壊れた値は既定（オフ側）に倒す。 */
+export function parseSiteChatSettings(value: unknown): SiteChatSettings {
+  const record = asRecord(value);
+  if (!record) return emptySiteChatSettings();
+  const shopMode = SHOP_CHAT_MODES.includes(record.shopMode as ShopChatMode)
+    ? (record.shopMode as ShopChatMode)
+    : 'off';
+  return {
+    enabled: record.enabled === true,
+    displaySite: record.displaySite === true,
+    displayApp: record.displayApp === true,
+    inquiryEnabled: record.inquiryEnabled === true,
+    openEnabled: record.openEnabled === true,
+    shopMode,
+    shopChatPrice: parseShopChatPrice(record.shopChatPrice),
+    shopOpenEnabled: record.shopOpenEnabled === true,
+    organizerShopEnabled: record.organizerShopEnabled === true,
+    aiAutoReply: record.aiAutoReply === true,
+    organizerComment: parseOrganizerComment(record.organizerComment),
+    organizerIconUrl: parseOrganizerIconUrl(record.organizerIconUrl),
+  };
+}
+
+/** 機能（相手ペア・ルーム）のどれかがオンかどうか。 */
+export function chatAnyFunctionOn(chat: SiteChatSettings): boolean {
+  return (
+    chat.inquiryEnabled ||
+    chat.openEnabled ||
+    chat.shopMode !== 'off' ||
+    chat.shopOpenEnabled ||
+    chat.organizerShopEnabled
+  );
+}
+
+/** 特設サイトにチャットの入口を出せる状態か（マスター＋表示＋機能）。 */
+export function siteChatVisible(chat: SiteChatSettings): boolean {
+  return chat.enabled && chat.displaySite && chatAnyFunctionOn(chat);
+}
+
+/** 参加者アプリにチャットボタンを出せる状態か（マスター＋表示＋機能）。 */
+export function appChatVisible(chat: SiteChatSettings): boolean {
+  return chat.enabled && chat.displayApp && chatAnyFunctionOn(chat);
 }
 
 /** ヒーロー画像の保存先パス（レビュー写真・店舗写真と同じ配置）。 */

@@ -1,10 +1,10 @@
 // lib/event-member-auth.ts
-// 来場者（お客さん）本人の API が、ID トークンから memberId を導く共通処理。
+// 参加者（参加者）本人の API が、ID トークンから memberId を導く共通処理。
 //
 // 本人キーは契約の認証方式（organizers.smsAuthEnabled、データのみの
 // スイッチ）で切り替わる:
 // - SMSオン: 従来どおり電話番号がキー。memberId = 電話番号のハッシュ。
-// - SMSオフ（既定）: 端末がキー。来場者は匿名認証でサインインし、
+// - SMSオフ（既定）: 端末がキー。参加者は匿名認証でサインインし、
 //   その uid（端末に保持される識別子）のハッシュが memberId になる。
 //   電話番号は一切集めない。
 // 方式はイベントの所有者の契約レコードから解決する。イベントが引けない
@@ -82,6 +82,44 @@ export async function memberIdFromRequest(
   } catch {
     return {
       error: NextResponse.json({ error: expiredMessage }, { status: 401 }),
+    };
+  }
+}
+
+/**
+ * 端末認証の本人キー（device memberId）をリクエストから引く。
+ * プロジェクトをまたぐ本人キー（参加者同士のチャット・友達・
+ * ポータル）用で、契約の認証方式（SMS）には依存しない。
+ * ポータルの本人確認（lib/portal.ts の resolvePortalMember）と同じ
+ * 導出で、SMS 認証のトークンからはプロジェクト側の本人キー
+ * （電話番号ハッシュ）とは別の値になるため、SMS プロジェクトでは
+ * 参加登録の照合で弾かれ、友達・参加者同士チャットは使えない
+ * （ポータルと同じ扱い）。
+ */
+export async function deviceMemberIdFromRequest(
+  request: Request,
+): Promise<{ memberId: string } | { error: NextResponse }> {
+  const authHeader = request.headers.get('Authorization');
+  if (!authHeader?.startsWith('Bearer ')) {
+    return {
+      error: NextResponse.json({ error: '認証が必要です' }, { status: 401 }),
+    };
+  }
+  try {
+    const decoded = await authAdmin.verifyIdToken(authHeader.slice(7));
+    const memberId = resolveMemberIdFromClaims(decoded, false);
+    if (!memberId) {
+      return {
+        error: NextResponse.json({ error: '認証が必要です' }, { status: 401 }),
+      };
+    }
+    return { memberId };
+  } catch {
+    return {
+      error: NextResponse.json(
+        { error: '認証の有効期限が切れています' },
+        { status: 401 },
+      ),
     };
   }
 }

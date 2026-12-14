@@ -111,6 +111,9 @@ export async function PUT(
       themeColor: normalizeThemeColor(merged.themeColor),
       siteNotes: normalizeSiteNotes(merged.siteNotes),
       topBlocks: normalizeSiteBlocks(merged.topBlocks),
+      // チャット設定は AI編集では変更できない（管理画面のチャット
+      // 設定だけ）。一式置き換えで消えないよう現在値をそのまま保つ。
+      chat: guard.event.chat,
     };
   } catch (error) {
     return NextResponse.json(

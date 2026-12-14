@@ -821,6 +821,14 @@ export default function ExhibitorRedeemPage() {
 
           <p style={{ marginTop: 10 }}>
             <a
+              href={`/e/${eventId}/shop/chat`}
+              style={{ fontSize: 13.5, fontWeight: 700, color: VIOLET }}
+            >
+              💬 {redeemText(locale, 'chatTitle')}
+            </a>
+          </p>
+          <p style={{ marginTop: 4 }}>
+            <a
               href={specialSiteShopUrl(eventId, exhibitor.id)}
               target="_blank"
               rel="noreferrer"

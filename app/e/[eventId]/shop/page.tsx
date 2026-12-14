@@ -1271,12 +1271,18 @@ export default function ExhibitorShopPage() {
           <p style={{ fontSize: 13, color: '#475569', marginTop: 6 }}>
             {redeemText(locale, 'shopProfileNote')}
           </p>
-          <p style={{ marginTop: 8 }}>
+          <p style={{ marginTop: 8, display: 'flex', gap: 16, flexWrap: 'wrap' }}>
             <a
               href={`/e/${eventId}/redeem`}
               style={{ fontSize: 13.5, fontWeight: 600, color: VIOLET }}
             >
               {redeemText(locale, 'toRedeemPage')}
+            </a>
+            <a
+              href={`/e/${eventId}/shop/chat`}
+              style={{ fontSize: 13.5, fontWeight: 700, color: VIOLET }}
+            >
+              💬 {redeemText(locale, 'chatTitle')}
             </a>
           </p>
           <p style={{ marginTop: 6 }}>

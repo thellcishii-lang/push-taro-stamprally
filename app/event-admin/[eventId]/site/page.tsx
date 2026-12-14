@@ -44,6 +44,7 @@ import { BlockEditor, type BlockEditorPageOption } from './BlockEditor';
 import { LegalSection } from './LegalSection';
 import { SeoSection } from './SeoSection';
 import { CustomDomainSection } from './CustomDomainSection';
+import { ChatSection } from './ChatSection';
 import { specialSiteUrl } from '@/lib/special-site';
 import { eventShopApplyUrl } from '@/lib/app-origin';
 import {
@@ -1096,6 +1097,12 @@ export default function SiteEditAdminPage() {
         </button>
         {saveMessage && <p style={adminFeedbackStyle}>{saveMessage}</p>}
       </div>
+
+      <section style={{ marginTop: 32 }}>
+        <h2 style={sectionTitleStyle}>{adminText(locale, 'chatSettingsTitle')}</h2>
+        <p style={noteTextStyle}>{adminText(locale, 'chatSettingsNote')}</p>
+        <ChatSection eventId={eventId} locale={locale} callApi={callApi} />
+      </section>
 
       <LegalSection eventId={eventId} locale={locale} callApi={callApi} />
       <SeoSection eventId={eventId} locale={locale} callApi={callApi} />

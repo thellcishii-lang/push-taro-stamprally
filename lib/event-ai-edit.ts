@@ -210,6 +210,9 @@ export function pickAiSiteSettings(source: SiteSettings): SiteSettings {
     themeColor: source.themeColor,
     siteNotes: source.siteNotes,
     topBlocks: source.topBlocks,
+    // チャット設定は読み取りだけ出す（変更は管理画面のチャット設定だけ。
+    // AI編集での変更は後段の拡張で扱う）。
+    chat: source.chat,
   };
 }
 

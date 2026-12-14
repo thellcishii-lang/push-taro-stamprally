@@ -228,6 +228,8 @@ describe('協賛（広告専用）アカウントのガード', () => {
     gpsCheck: false,
     velocityCheck: false,
     couponPaid: false,
+    chatComment: '',
+    chatIconUrl: null,
   };
 
   it('協賛アカウントはスタンプを押せない（403）', async () => {
@@ -503,7 +505,9 @@ function fakeExhibitor(overrides: Partial<EventExhibitor>): EventExhibitor {
     gpsCheck: false,
     velocityCheck: false,
     couponPaid: false,
-    ...overrides,
+        chatComment: '',
+    chatIconUrl: null,
+...overrides,
   };
 }
 

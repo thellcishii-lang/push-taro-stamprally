@@ -25,6 +25,12 @@ import {
 } from '@/lib/event-ads';
 import { validateAdvertiserPageInput } from '@/lib/event-advertiser';
 import { recordAiEditLog } from '@/lib/event-ai-edit';
+import {
+  normalizeExhibitorChatComment,
+  normalizeExhibitorChatIconUrl,
+  updateExhibitorChatComment,
+  updateExhibitorChatIconUrl,
+} from '@/lib/event-coupon';
 
 export const dynamic = 'force-dynamic';
 
@@ -69,6 +75,9 @@ export async function GET(request: Request) {
       kind: exhibitor.kind,
       name: exhibitor.name,
       shopProfile,
+      // チャットのひとこと・アイコン（参加店チャット画面と同じ項目）
+      chatComment: exhibitor.chatComment,
+      chatIconUrl: exhibitor.chatIconUrl,
     },
   });
 }
@@ -122,37 +131,79 @@ async function patchShopProfile(
   const touches = SHOP_PROFILE_FIELDS.filter(
     (field) => body[field] !== undefined,
   );
-  if (touches.length === 0) {
+  const touchesChatComment = body.chatComment !== undefined;
+  const touchesChatIcon = body.chatIconUrl !== undefined;
+  if (touches.length === 0 && !touchesChatComment && !touchesChatIcon) {
     return NextResponse.json(
       {
-        error: `変更する項目がありません。${SHOP_PROFILE_FIELDS.join('・')} のいずれかを送ってください。`,
+        error: `変更する項目がありません。${SHOP_PROFILE_FIELDS.join('・')}・chatComment・chatIconUrl のいずれかを送ってください。`,
       },
       { status: 400 },
     );
   }
 
-  const current = await getShopProfile(db, eventId, exhibitor.id);
-  const merged: Record<string, unknown> = { ...current };
-  for (const field of touches) {
-    merged[field] = body[field];
-  }
-  const validated = validateShopProfileInput(merged);
-  if (!validated.ok) {
-    return NextResponse.json({ error: validated.error }, { status: 400 });
-  }
-  const result = await updateShopProfile(
-    db,
-    eventId,
-    exhibitor.id,
-    validated.value,
-  );
-  if (!result.ok) {
+  // チャットのひとこと・アイコンは店舗プロフィールとは別に保存する
+  // （検証・保存は参加店チャット画面と同じ経路）。
+  let chatComment = exhibitor.chatComment;
+  let chatIconUrl = exhibitor.chatIconUrl;
+  try {
+    if (touchesChatComment) {
+      chatComment = normalizeExhibitorChatComment(body.chatComment);
+    }
+    if (touchesChatIcon) {
+      chatIconUrl = normalizeExhibitorChatIconUrl(body.chatIconUrl);
+    }
+  } catch (error) {
     return NextResponse.json(
-      { error: result.error },
-      { status: result.status },
+      {
+        error:
+          error instanceof Error
+            ? error.message
+            : '入力内容が不正です。内容を直して再送してください。',
+      },
+      { status: 400 },
     );
   }
-  const summary = `自分の店舗プロフィールを変更しました（「${exhibitor.name}」・${touches.join('・')}）`;
+
+  let profile: ShopProfile;
+  if (touches.length > 0) {
+    const current = await getShopProfile(db, eventId, exhibitor.id);
+    const merged: Record<string, unknown> = { ...current };
+    for (const field of touches) {
+      merged[field] = body[field];
+    }
+    const validated = validateShopProfileInput(merged);
+    if (!validated.ok) {
+      return NextResponse.json({ error: validated.error }, { status: 400 });
+    }
+    const result = await updateShopProfile(
+      db,
+      eventId,
+      exhibitor.id,
+      validated.value,
+    );
+    if (!result.ok) {
+      return NextResponse.json(
+        { error: result.error },
+        { status: result.status },
+      );
+    }
+    profile = result.profile;
+  } else {
+    profile = await getShopProfile(db, eventId, exhibitor.id);
+  }
+  if (touchesChatComment) {
+    await updateExhibitorChatComment(eventId, exhibitor.id, chatComment);
+  }
+  if (touchesChatIcon) {
+    await updateExhibitorChatIconUrl(eventId, exhibitor.id, chatIconUrl);
+  }
+  const changedFields = [
+    ...touches,
+    ...(touchesChatComment ? ['chatComment'] : []),
+    ...(touchesChatIcon ? ['chatIconUrl'] : []),
+  ];
+  const summary = `自分の店舗プロフィールを変更しました（「${exhibitor.name}」・${changedFields.join('・')}）`;
   await recordAiEditLog(db, eventId, {
     keyId: guard.keyId,
     keyLabel: guard.keyLabel,
@@ -160,13 +211,14 @@ async function patchShopProfile(
     target: `exhibitors/${exhibitor.id}`,
     summary,
   });
-  const profile: ShopProfile = result.profile;
   return NextResponse.json({
     profile: {
       id: exhibitor.id,
       kind: exhibitor.kind,
       name: exhibitor.name,
       shopProfile: profile,
+      chatComment,
+      chatIconUrl,
     },
     summary,
   });
@@ -177,6 +229,15 @@ async function patchAdvertiserProfile(
   body: Record<string, unknown>,
 ): Promise<NextResponse> {
   const { eventId, exhibitor } = guard;
+  if (body.chatComment !== undefined || body.chatIconUrl !== undefined) {
+    return NextResponse.json(
+      {
+        error:
+          'チャットのひとこと（chatComment）とアイコン（chatIconUrl）は参加店だけが持つ項目です。協賛は advertiserPage と pageStyle を使ってください。',
+      },
+      { status: 400 },
+    );
+  }
   const shopField = SHOP_PROFILE_FIELDS.find(
     (field) => body[field] !== undefined,
   );

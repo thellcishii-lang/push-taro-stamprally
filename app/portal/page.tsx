@@ -1,8 +1,8 @@
 'use client';
 
 // app/portal/page.tsx
-// マルチテナント（お客さんポータル）: 参加中のプロジェクトを、ホーム画面の
-// アイコン1つに集約する画面。作り方は、どれか1つの来場者画面の右上に
+// マルチテナント（参加者ポータル）: 参加中のラリーを、ホーム画面の
+// アイコン1つに集約する画面。作り方は、どれか1つの参加者画面の右上に
 // ある「連携」から。名前とアイコンは本人が自分で決める。
 // タイルには未読のお知らせ（赤）と使えるクーポン（青）のバッジが付き、
 // 参加先ごとに通知のオン・オフも選べる（オフ＝配信自体が止まる）。
@@ -60,9 +60,22 @@ const DESIGN_THEMES: Record<
   night: { bg: '#171b26', surface: '#232838', ink: '#eef1f8', accent: '#7aa2ff' },
 };
 
+interface PortalChatThreadItem {
+  id: string;
+  kind: 'event' | 'member' | 'archived';
+  eventId: string;
+  eventName: string;
+  title: string;
+  lastMessageText: string;
+  lastMessageAt: string;
+  unread: number;
+  href: string;
+}
+
 interface HomeData {
   profile: PortalProfile | null;
   tiles: PortalTile[];
+  chat?: { totalUnread: number; threads: PortalChatThreadItem[] };
 }
 
 export default function PortalPage() {
@@ -466,6 +479,124 @@ export default function PortalPage() {
                   </div>
                 ))}
               </div>
+            )}
+
+            {data.chat && data.chat.threads.length > 0 && (
+              <section style={{ marginTop: 28 }}>
+                <h2
+                  style={{
+                    fontSize: 16,
+                    fontWeight: 900,
+                    margin: '0 0 10px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 8,
+                  }}
+                >
+                  💬 {uiText(locale, 'chatTitle')}
+                  {data.chat.totalUnread > 0 && (
+                    <span
+                      style={{
+                        minWidth: 22,
+                        height: 22,
+                        borderRadius: 999,
+                        background: '#dc2626',
+                        color: '#fff',
+                        fontSize: 12,
+                        fontWeight: 800,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        padding: '0 7px',
+                        boxSizing: 'border-box',
+                      }}
+                    >
+                      {data.chat.totalUnread > 99
+                        ? '99+'
+                        : data.chat.totalUnread}
+                    </span>
+                  )}
+                </h2>
+                <div
+                  style={{
+                    background: design.surface,
+                    borderRadius: 16,
+                    boxShadow: '0 2px 10px rgba(0,0,0,0.08)',
+                    overflow: 'hidden',
+                  }}
+                >
+                  {data.chat.threads.map((thread) => (
+                    <a
+                      key={`${thread.kind}:${thread.id}`}
+                      href={thread.href}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 10,
+                        padding: '12px 14px',
+                        borderBottom: '1px solid rgba(0,0,0,0.06)',
+                        color: design.ink,
+                        textDecoration: 'none',
+                      }}
+                    >
+                      <span aria-hidden="true" style={{ fontSize: 20 }}>
+                        {thread.kind === 'member' ? '👤' : '🏮'}
+                      </span>
+                      <span style={{ flex: 1, minWidth: 0 }}>
+                        <span
+                          style={{
+                            display: 'block',
+                            fontSize: 14,
+                            fontWeight: 800,
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          {thread.title || thread.eventName}
+                        </span>
+                        <span
+                          style={{
+                            display: 'block',
+                            fontSize: 12,
+                            opacity: 0.7,
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                            marginTop: 2,
+                          }}
+                        >
+                          {thread.eventName
+                            ? `${thread.eventName} · `
+                            : ''}
+                          {thread.lastMessageText}
+                        </span>
+                      </span>
+                      {thread.unread > 0 && (
+                        <span
+                          style={{
+                            minWidth: 22,
+                            height: 22,
+                            borderRadius: 999,
+                            background: '#dc2626',
+                            color: '#fff',
+                            fontSize: 12,
+                            fontWeight: 800,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            padding: '0 7px',
+                            boxSizing: 'border-box',
+                            flexShrink: 0,
+                          }}
+                        >
+                          {thread.unread > 99 ? '99+' : thread.unread}
+                        </span>
+                      )}
+                    </a>
+                  ))}
+                </div>
+              </section>
             )}
           </>
         )}

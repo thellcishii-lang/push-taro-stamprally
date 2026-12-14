@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   getUidFromRequest: vi.fn(),
   getEvent: vi.fn(),
   updateEvent: vi.fn(),
+  archivePortalLinkedEventChats: vi.fn(),
 }));
 
 vi.mock('@/lib/event-auth', () => ({
@@ -16,6 +17,9 @@ vi.mock('@/lib/event-auth', () => ({
 vi.mock('@/lib/event-store', () => ({
   getEvent: mocks.getEvent,
   updateEvent: mocks.updateEvent,
+}));
+vi.mock('@/lib/portal-chat-archive', () => ({
+  archivePortalLinkedEventChats: mocks.archivePortalLinkedEventChats,
 }));
 
 import { POST } from './route';
@@ -43,6 +47,10 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.getUidFromRequest.mockResolvedValue(OWNER_UID);
   mocks.updateEvent.mockResolvedValue(undefined);
+  mocks.archivePortalLinkedEventChats.mockResolvedValue({
+    archived: 0,
+    exhausted: false,
+  });
 });
 
 describe('POST /api/events/[eventId]/end', () => {
@@ -76,6 +84,25 @@ describe('POST /api/events/[eventId]/end', () => {
     expect(mocks.updateEvent).toHaveBeenCalledWith(EVENT_ID, {
       status: 'ended',
     });
+    // 終了時はポータル保持の写しだけを作り、元のチャットは消さない
+    expect(mocks.archivePortalLinkedEventChats).toHaveBeenCalledWith(
+      expect.objectContaining({ id: EVENT_ID, status: 'ended' }),
+      expect.any(Number),
+      { deleteOriginals: false },
+    );
+    const body = await response.json();
+    expect(body.event.status).toBe('ended');
+  });
+
+  it('ポータル保持に失敗しても終了は成功する', async () => {
+    mocks.archivePortalLinkedEventChats.mockRejectedValue(
+      new Error('archive failed'),
+    );
+    mocks.getEvent
+      .mockResolvedValueOnce(eventWith('live'))
+      .mockResolvedValueOnce(eventWith('ended'));
+    const response = await callPost();
+    expect(response.status).toBe(200);
     const body = await response.json();
     expect(body.event.status).toBe('ended');
   });

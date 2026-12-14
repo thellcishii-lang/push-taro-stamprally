@@ -5,6 +5,7 @@
 // - 接続メッセージはガイドURL・発見入口・キーを含む
 import { describe, expect, it } from 'vitest';
 import {
+  aiEditEndpoints,
   buildAiEditGuide,
   buildExhibitorAiConnectionMessage,
   buildExhibitorAiGuideSection,
@@ -69,5 +70,20 @@ describe('buildExhibitorAiConnectionMessage', () => {
     });
     expect(message).toContain('私の広告');
     expect(message).toContain('＜自分の画面で発行したキー＞');
+  });
+});
+
+describe('問い合わせチャットの自動返信エンドポイント', () => {
+  it('chat のエンドポイントを案内する', () => {
+    expect(aiEditEndpoints('https://example.com/', 'event-1')).toMatchObject({
+      chatThreads: 'https://example.com/api/ai/v1/events/event-1/chat/threads',
+      chatThread:
+        'https://example.com/api/ai/v1/events/event-1/chat/threads/{threadId}',
+      chatReply:
+        'https://example.com/api/ai/v1/events/event-1/chat/threads/{threadId}/reply',
+    });
+    const guide = buildAiEditGuide('https://example.com');
+    expect(guide).toContain('問い合わせチャットの自動返信');
+    expect(guide).toContain('推測で答えないでください');
   });
 });

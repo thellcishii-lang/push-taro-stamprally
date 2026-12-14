@@ -1,7 +1,7 @@
 'use client';
 
 // app/e/[eventId]/page.tsx
-// Push-taro.スタンプラリー の来場者登録画面（QRコードの着地先）。
+// Push-taro.スタンプラリー の参加者登録画面（QRコードの着地先）。
 // 本人確認の方式は契約のデータ上のスイッチ（公開APIの smsAuthEnabled）で
 // 切り替わる。画面に切り替え UI は無い:
 // - SMSオン: プロジェクト情報の確認 → 電話番号のSMS認証 → 通知許可と
@@ -16,7 +16,7 @@
 // アコーディオンにする（100件あっても縦に伸びないように）。
 // 取得状態は画面を開いている間15秒ごと＋タブ復帰時に再取得し、
 // 消込が手動リロードなしで「使用済み」に切り替わるようにしている。
-// 見た目は承認済みモック（来場者 v2）準拠: ブランド行＋薄紫のプロジェクト
+// 見た目は承認済みモック（参加者 v2）準拠: ブランド行＋薄紫のプロジェクト
 // カード（言語はピル選択）、取得済みカードはQR常時表示、登録フェーズでは
 // 画面下に固定したプッシュ有効化バナーが登録ボタンになる。
 // 結果・エラーの文は、操作した場所のすぐ近くに出す（ページ末尾には出さない）。
@@ -44,6 +44,9 @@ import {
   type Gender,
 } from '@/lib/member-demographics';
 import { specialSiteUrl } from '@/lib/special-site';
+import { useEmbeddedView, withEmbedMarker } from '@/lib/site-viewer';
+import { syncAppBadge } from '@/lib/app-badge';
+import { SiteViewer } from '@/components/SiteViewer';
 import { themeCssVars, themePalette } from '@/lib/theme-color';
 import PoweredByFooter from '@/components/PoweredByFooter';
 import StampCelebration from '@/components/StampCelebration';
@@ -103,6 +106,19 @@ interface PublicEvent {
   appIconUrl?: string | null;
   /** 広告が有効か（広告一覧タイルの表示判定） */
   adsEnabled?: boolean;
+  /** チャットの出し方（公開情報の chat。visible の間だけ入口を出す） */
+  chat?: {
+    visible: boolean;
+    siteVisible: boolean;
+    enabled: boolean;
+    displayApp: boolean;
+    displaySite: boolean;
+    inquiryEnabled: boolean;
+    openEnabled: boolean;
+    shopMode: string;
+    shopOpenEnabled: boolean;
+    organizerShopEnabled: boolean;
+  };
 }
 
 interface AdmissionQrState {
@@ -331,6 +347,25 @@ const sectionTileMetaStyle: React.CSSProperties = {
 const sectionTileOpenMetaStyle: React.CSSProperties = {
   ...sectionTileMetaStyle,
   color: '#ffffff',
+};
+
+// タイル右上の未読バッジ（チャット用）。
+const tileBadgeStyle: React.CSSProperties = {
+  position: 'absolute',
+  top: 8,
+  right: 8,
+  minWidth: 20,
+  height: 20,
+  padding: '0 6px',
+  borderRadius: 999,
+  backgroundColor: '#dc2626',
+  color: '#ffffff',
+  fontSize: 11.5,
+  fontWeight: 800,
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  boxSizing: 'border-box',
 };
 
 // 開いた中身の頭に置く「閉じる」ボタン。
@@ -1039,6 +1074,12 @@ export default function EventVisitorPage() {
   // スタンプカードを開いた状態（スタンプの進み具合がこの画面の中心
   // なので、開いてすぐ見えるようにする。カードが無い間は何も出ない）。
   const [openSection, setOpenSection] = useState<VisitorTileId | null>('stamps');
+  // チャットの未読合計（タイルとフローティングボタンのバッジ用）。
+  const [chatUnread, setChatUnread] = useState(0);
+  // 特設サイトのアプリ内ビューア（帯タップで開く）。
+  const [siteViewerOpen, setSiteViewerOpen] = useState(false);
+  // 埋め込み表示（ビューアの中）では、ビューアを重ねず通常遷移にする。
+  const embeddedView = useEmbeddedView();
   // 開いた中身の先頭（閉じるボタンの位置）へのスクロール先。
   const openContentRef = useRef<HTMLDivElement | null>(null);
   // セクションを開いたら、開いた中身の頭が見える位置までスクロール
@@ -1158,7 +1199,7 @@ export default function EventVisitorPage() {
 
   // 端末認証（SMSオフ）のときは匿名認証でサインインし、端末の識別子
   // （uid）を得る。uid は端末側に保持されるため、同じ端末では同じ
-  // 来場者として扱われる。電話認証済みのセッションがある場合は
+  // 参加者として扱われる。電話認証済みのセッションがある場合は
   // そのまま使う（サーバー側も uid から同じ本人を導く）。
   useEffect(() => {
     if (!event || event.smsAuthEnabled === true || user) return;
@@ -1226,6 +1267,33 @@ export default function EventVisitorPage() {
     // locale は確認時点の表示言語を使う（依存に入れると言語切替のたびに
     // 再確認してしまうため、意図的に外している）
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user, event, eventId]);
+
+  // チャットの未読合計を取る（タイルとフローティングボタンの
+  // バッジ用）。チャット入口が出るプロジェクトで、認証が済んで
+  // いるときだけ読む。失敗しても画面は止めない。
+  useEffect(() => {
+    if (!user || !event || event.chat?.visible !== true) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const idToken = await user.getIdToken();
+        const res = await fetch(`/api/events/${eventId}/chat`, {
+          headers: { Authorization: `Bearer ${idToken}` },
+        });
+        const data = await res.json().catch(() => ({}));
+        if (cancelled || !res.ok) return;
+        const total =
+          typeof data.totalUnread === 'number' ? data.totalUnread : 0;
+        setChatUnread(total);
+        syncAppBadge(total);
+      } catch {
+        // 未読が取れなくても画面はそのまま出す
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [user, event, eventId]);
 
   const handleLocaleChange = async (next: Locale) => {
@@ -1431,7 +1499,7 @@ export default function EventVisitorPage() {
     }
   };
 
-  // お知らせは登録済みの来場者だけが API から取得できる（未登録は 403 で空のまま）
+  // お知らせは登録済みの参加者だけが API から取得できる（未登録は 403 で空のまま）
   const loadNotices = async (currentUser: User, loc: Locale) => {
     try {
       const idToken = await currentUser.getIdToken();
@@ -1510,7 +1578,7 @@ export default function EventVisitorPage() {
     });
   };
 
-  // お客さんが読む方式（置きQR・回転QR）で保持したコードの付与。
+  // 参加者が読む方式（置きQR・回転QR）で保持したコードの付与。
   // 登録済み（利用画面）になって初めて呼ぶ。GPSエリアチェックが有効な
   // チェックポイントでは、先に事前情報で要否を確認し、端末内で測位して
   // 「範囲内」の申告を付けて送る。範囲外・取得不可のときはコードを
@@ -1662,7 +1730,7 @@ export default function EventVisitorPage() {
     }
   };
 
-  // 利用画面に入ったら、保持中のお客さん読み取りスタンプを処理する
+  // 利用画面に入ったら、保持中の参加者読み取りスタンプを処理する
   useEffect(() => {
     if (phase !== 'done' || !user) return;
     void processPendingScan(user);
@@ -1909,7 +1977,7 @@ export default function EventVisitorPage() {
   }, [user, phase, eventId, locale]);
 
   // 達成セレブレーションの判定は、スタンプデータが更新されるたびに行う。
-  // お店で最後のスタンプが押された達成は、お客さんがカウンターで開いている
+  // お店で最後のスタンプが押された達成は、参加者がカウンターで開いている
   // この画面の次の自動更新（15秒周期・タブ復帰時）で検知され、その場で
   // 花びらが出る（お店の人と一緒に喜べるように）。
   // 1クーポンにつき1回だけ: 表示済みは localStorage に残し、使えない
@@ -2043,6 +2111,8 @@ export default function EventVisitorPage() {
     adsEnabled: event.adsEnabled === true,
     admissionQrEnabled: event.admissionQrEnabled,
     admissionQrStored: admissionQr?.stored === true,
+    chatVisible: event.chat?.visible === true,
+    chatUnreadCount: chatUnread,
   });
 
   // アコーディオン式の開閉（同時に開けるのは1つだけ）。
@@ -2152,13 +2222,19 @@ export default function EventVisitorPage() {
 
       {/* 帯: 主行は参加者トップの表示名（主催者設定。未設定なら
           ラリー名）、副行は開催期間。帯全体が特設サイトへの
-          入口ボタンで、押すと特設サイトが開く（特設サイトへの
-          独立した入口カードは置かない）。言語の切り替えはタイル列の
+          入口ボタンで、押すと特設サイトがアプリ内ビューアで開く
+          （特設サイトへの独立した入口カードは置かない）。言語の切り替えはタイル列の
           「言語」タイルに移した。 */}
       <a
-        href={specialSiteUrl(eventId)}
-        target="_blank"
-        rel="noreferrer"
+        href={withEmbedMarker(specialSiteUrl(eventId))}
+        onClick={(e) => {
+          // アプリ内ビューアで開く（閉じる1タップでこの画面に戻れる）。
+          // ビューアの中（埋め込み表示）では重ねず通常遷移にする。
+          if (!embeddedView) {
+            e.preventDefault();
+            setSiteViewerOpen(true);
+          }
+        }}
         aria-label={uiText(locale, 'siteViewButton')}
         style={{
           display: 'block',
@@ -2194,8 +2270,9 @@ export default function EventVisitorPage() {
           下（会員向けは下の会員セクション内）に展開する。アコーディオン
           式で同時に開けるのは1つだけ、開いたタイルは濃くなる。広告
           タイルは広告一覧への遷移用。タイルが1つだけのときは1列に
-          して幅いっぱいにする。チャット（S7）・ガチャ（S8）の
-          タイルは lib/visitor-tiles.ts に足して増やす。 */}
+          して幅いっぱいにする。チャットタイルはチャット画面への
+          遷移用で、未読バッジが付く。ガチャ（S8）のタイルは
+          lib/visitor-tiles.ts に足して増やす。 */}
       {tiles.length > 0 && (
         <section
           style={{
@@ -2206,6 +2283,11 @@ export default function EventVisitorPage() {
           {tiles.map((tile) =>
             tile.kind === 'link' ? (
               <a key={tile.id} href={tile.href} style={topTileStyle}>
+                {tile.badge != null && tile.badge > 0 && (
+                  <span style={tileBadgeStyle}>
+                    {tile.badge > 99 ? '99+' : tile.badge}
+                  </span>
+                )}
                 <span style={topTileIconStyle}>{tile.icon}</span>
                 <span>{uiText(locale, tile.labelKey)}</span>
               </a>
@@ -3969,6 +4051,43 @@ export default function EventVisitorPage() {
           coupon={celebrationCoupon}
           onReveal={handleCelebrationReveal}
           onClose={() => setCelebrationCoupon(null)}
+        />
+      )}
+      {event.chat?.visible === true && phase !== 'register' && (
+        <a
+          href={`/e/${eventId}/chat`}
+          aria-label={uiText(locale, 'chatButtonLabel')}
+          style={{
+            position: 'fixed',
+            right: 16,
+            bottom: 18,
+            zIndex: 30,
+            width: 58,
+            height: 58,
+            borderRadius: '50%',
+            backgroundColor: VIOLET,
+            color: '#ffffff',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            fontSize: 24,
+            textDecoration: 'none',
+            boxShadow: '0 8px 22px rgba(139, 94, 52, 0.35)',
+          }}
+        >
+          <span aria-hidden="true">💬</span>
+          {chatUnread > 0 && (
+            <span style={{ ...tileBadgeStyle, top: -2, right: -2 }}>
+              {chatUnread > 99 ? '99+' : chatUnread}
+            </span>
+          )}
+        </a>
+      )}
+      {siteViewerOpen && (
+        <SiteViewer
+          eventId={eventId}
+          locale={locale}
+          onClose={() => setSiteViewerOpen(false)}
         />
       )}
       <PoweredByFooter />
