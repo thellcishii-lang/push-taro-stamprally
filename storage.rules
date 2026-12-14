@@ -58,6 +58,13 @@ service firebase.storage {
     match /events/{eventId}/social-photos/{fileName} {
       allow read: if true;
     }
+    // AI連携でアップロードされた画像（events/{eventId}/ai-uploads/...）:
+    // アップロードは AI 用 API 経由で Admin SDK が行うため、クライアント
+    // からの書き込みは許可しない。店舗ページ・広告主ページ・広告等に
+    // 表示するため、読み取りは公開する（店舗写真と同じ形）。
+    match /events/{eventId}/ai-uploads/{fileName} {
+      allow read: if true;
+    }
     // 移行前の旧パス（events/{eventId}/...）: 登録済みファイルの表示用に
     // 読み取りだけ残し、書き込みは許可しない。
     match /events/{eventId}/info-pdfs/{fileName} {

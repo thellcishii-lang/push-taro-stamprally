@@ -24,6 +24,7 @@ import {
   type Locale,
 } from '@/lib/i18n';
 import { redeemText, uiText } from '@/lib/ui-text';
+import ExhibitorAiKeySection from '@/components/ExhibitorAiKeySection';
 import { exhibitorSessionScope } from '@/lib/exhibitor-session-uid';
 import {
   specialSiteAdUrl,
@@ -199,7 +200,6 @@ const EMPTY_PROFILE: ShopProfile = {
 };
 
 const PHOTO_MAX = 3;
-const LINK_MAX = 3;
 
 // アクセント色はプロジェクトのテーマカラー（CSS カスタムプロパティ）
 // 経由で使う。変数はルート要素に themeCssVars で渡し、未設定の場合は
@@ -275,6 +275,26 @@ const logoutButtonStyle: React.CSSProperties = {
   flexShrink: 0,
 };
 
+function FieldRow({ label, value }: { label: string; value: string }) {
+  return (
+    <div style={{ marginTop: 12 }}>
+      <p style={{ fontSize: 12.5, fontWeight: 700, color: '#64748b', margin: 0 }}>
+        {label}
+      </p>
+      <p
+        style={{
+          fontSize: 14.5,
+          margin: '4px 0 0',
+          whiteSpace: 'pre-wrap',
+          color: '#0f172a',
+        }}
+      >
+        {value}
+      </p>
+    </div>
+  );
+}
+
 export default function ExhibitorShopPage() {
   const params = useParams<{ eventId: string }>();
   const eventId = params.eventId;
@@ -289,7 +309,6 @@ export default function ExhibitorShopPage() {
   const [placement, setPlacement] = useState<TopPlacementState | null>(null);
   const [placementBusy, setPlacementBusy] = useState(false);
   const [placementMessage, setPlacementMessage] = useState('');
-  const [loginRewardPhotoUploading, setLoginRewardPhotoUploading] = useState(false);
   const [shopAd, setShopAd] = useState<ShopAdState | null>(null);
   const [adForm, setAdForm] = useState<ShopAdContent>(EMPTY_AD_CONTENT);
   const [adBusy, setAdBusy] = useState(false);
@@ -300,7 +319,6 @@ export default function ExhibitorShopPage() {
   const [pageStyle, setPageStyle] = useState<'basic' | 'lp'>('basic');
   const [advertiserBusy, setAdvertiserBusy] = useState(false);
   const [advertiserMessage, setAdvertiserMessage] = useState('');
-  const [advertiserPhotoUploading, setAdvertiserPhotoUploading] = useState(false);
   const [shopCoupons, setShopCoupons] = useState<ShopCouponsState | null>(null);
   const [couponForm, setCouponForm] = useState({
     title: '',
@@ -338,9 +356,6 @@ export default function ExhibitorShopPage() {
   const [message, setMessage] = useState('');
   const [messageOk, setMessageOk] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [photoUploading, setPhotoUploading] = useState(false);
-  const [coverPhotoUploading, setCoverPhotoUploading] = useState(false);
-  const [freeDishPhotoUploading, setFreeDishPhotoUploading] = useState(false);
   const [loginError, setLoginError] = useState('');
   const [eventName, setEventName] = useState('');
   const [themeColor, setThemeColor] = useState<string | null>(null);
@@ -876,13 +891,16 @@ export default function ExhibitorShopPage() {
     }
   };
 
-  const handleAdvertiserPageSave = async () => {
+  // 広告主ページ本文の編集はAI連携で行う。ページの形（pageStyle）だけは
+  // 手動で、選んだらその場で保存する（現在値に pageStyle だけ重ねる）。
+  const handlePageStyleChange = async (next: 'basic' | 'lp') => {
+    setPageStyle(next);
     setAdvertiserBusy(true);
     setAdvertiserMessage('');
     try {
       await callApi(`/api/events/${eventId}/shop-ad/advertiser-page`, {
         method: 'PUT',
-        body: JSON.stringify({ ...advertiserForm, pageStyle }),
+        body: JSON.stringify({ ...advertiserForm, pageStyle: next }),
       });
       setAdvertiserMessage(redeemText(locale, 'advertiserPageSaved'));
     } catch (e) {
@@ -896,33 +914,6 @@ export default function ExhibitorShopPage() {
     }
   };
 
-  const handleAdvertiserPhotoSelect = async (file: File | undefined) => {
-    if (!file || !user) return;
-    setAdvertiserPhotoUploading(true);
-    setAdvertiserMessage('');
-    try {
-      const idToken = await user.getIdToken();
-      const formData = new FormData();
-      formData.append('file', file);
-      formData.append('purpose', 'ad');
-      const res = await fetch(`/api/events/${eventId}/shop-profile/photo`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${idToken}` },
-        body: formData,
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || typeof data.url !== 'string') {
-        throw new Error(data.error ?? redeemText(locale, 'profilePhotoFailed'));
-      }
-      setAdvertiserForm((current) => ({ ...current, imageUrl: data.url }));
-    } catch (e) {
-      setAdvertiserMessage(
-        e instanceof Error ? e.message : redeemText(locale, 'profilePhotoFailed'),
-      );
-    } finally {
-      setAdvertiserPhotoUploading(false);
-    }
-  };
 
   const handleAdPhotoSelect = async (file: File | undefined) => {
     if (!file || !user) return;
@@ -1071,40 +1062,7 @@ export default function ExhibitorShopPage() {
     }
   };
 
-  const updateField = (field: keyof ShopProfile, value: string | boolean) => {
-    setProfile((current) => ({ ...current, [field]: value }));
-  };
 
-  const handlePhotoSelect = async (file: File | undefined) => {
-    if (!file || !user) return;
-    setPhotoUploading(true);
-    setMessage('');
-    try {
-      const idToken = await user.getIdToken();
-      const formData = new FormData();
-      formData.append('file', file);
-      const res = await fetch(`/api/events/${eventId}/shop-profile/photo`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${idToken}` },
-        body: formData,
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || typeof data.url !== 'string') {
-        throw new Error(data.error ?? redeemText(locale, 'profilePhotoFailed'));
-      }
-      setProfile((current) => ({
-        ...current,
-        photoUrls: [...current.photoUrls, data.url].slice(0, PHOTO_MAX),
-      }));
-    } catch (e) {
-      setMessageOk(false);
-      setMessage(
-        e instanceof Error ? e.message : redeemText(locale, 'profilePhotoFailed'),
-      );
-    } finally {
-      setPhotoUploading(false);
-    }
-  };
 
   const handleRemovePhoto = (index: number) => {
     setProfile((current) => ({
@@ -1113,34 +1071,6 @@ export default function ExhibitorShopPage() {
     }));
   };
 
-  const handleCoverPhotoSelect = async (file: File | undefined) => {
-    if (!file || !user) return;
-    setCoverPhotoUploading(true);
-    setMessage('');
-    try {
-      const idToken = await user.getIdToken();
-      const formData = new FormData();
-      formData.append('file', file);
-      formData.append('purpose', 'cover');
-      const res = await fetch(`/api/events/${eventId}/shop-profile/photo`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${idToken}` },
-        body: formData,
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || typeof data.url !== 'string') {
-        throw new Error(data.error ?? redeemText(locale, 'profilePhotoFailed'));
-      }
-      setProfile((current) => ({ ...current, coverImageUrl: data.url }));
-    } catch (e) {
-      setMessageOk(false);
-      setMessage(
-        e instanceof Error ? e.message : redeemText(locale, 'profilePhotoFailed'),
-      );
-    } finally {
-      setCoverPhotoUploading(false);
-    }
-  };
 
   const handleRemoveCoverPhoto = () => {
     setProfile((current) => ({ ...current, coverImageUrl: null }));
@@ -1160,94 +1090,20 @@ export default function ExhibitorShopPage() {
     }));
   };
 
-  const handleLoginRewardPhotoSelect = async (file: File | undefined) => {
-    if (!file || !user) return;
-    setLoginRewardPhotoUploading(true);
-    setMessage('');
-    try {
-      const idToken = await user.getIdToken();
-      const formData = new FormData();
-      formData.append('file', file);
-      formData.append('purpose', 'login-reward');
-      const res = await fetch(`/api/events/${eventId}/shop-profile/photo`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${idToken}` },
-        body: formData,
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || typeof data.url !== 'string') {
-        throw new Error(data.error ?? redeemText(locale, 'profilePhotoFailed'));
-      }
-      updateLoginReward('photoUrl', data.url);
-    } catch (e) {
-      setMessageOk(false);
-      setMessage(
-        e instanceof Error ? e.message : redeemText(locale, 'profilePhotoFailed'),
-      );
-    } finally {
-      setLoginRewardPhotoUploading(false);
-    }
-  };
 
-  const handleFreeDishPhotoSelect = async (file: File | undefined) => {
-    if (!file || !user) return;
-    setFreeDishPhotoUploading(true);
-    setMessage('');
-    try {
-      const idToken = await user.getIdToken();
-      const formData = new FormData();
-      formData.append('file', file);
-      formData.append('purpose', 'free-dish');
-      const res = await fetch(`/api/events/${eventId}/shop-profile/photo`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${idToken}` },
-        body: formData,
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || typeof data.url !== 'string') {
-        throw new Error(data.error ?? redeemText(locale, 'profilePhotoFailed'));
-      }
-      updateFreeDish('photoUrl', data.url);
-    } catch (e) {
-      setMessageOk(false);
-      setMessage(
-        e instanceof Error ? e.message : redeemText(locale, 'profilePhotoFailed'),
-      );
-    } finally {
-      setFreeDishPhotoUploading(false);
-    }
-  };
 
-  const updateLink = (index: number, field: keyof ShopLink, value: string) => {
-    setProfile((current) => ({
-      ...current,
-      links: current.links.map((link, i) =>
-        i === index ? { ...link, [field]: value } : link,
-      ),
-    }));
-  };
 
-  const handleAddLink = () => {
-    setProfile((current) => ({
-      ...current,
-      links: [...current.links, { label: '', url: '' }].slice(0, LINK_MAX),
-    }));
-  };
 
-  const handleRemoveLink = (index: number) => {
-    setProfile((current) => ({
-      ...current,
-      links: current.links.filter((_, i) => i !== index),
-    }));
-  };
 
-  const handleSave = async () => {
+  // プロフィール本文の編集はAI連携で行う。掲載ON/OFFだけは手動で、
+  // 切り替えたらその場で保存する（現在値に published だけ重ねる）。
+  const handleTogglePublished = async (published: boolean) => {
     setBusy(true);
     setMessage('');
     try {
       const data = await callApi(`/api/events/${eventId}/shop-profile`, {
         method: 'PUT',
-        body: JSON.stringify(profile),
+        body: JSON.stringify({ ...profile, published }),
       });
       if (data.profile) setProfile({ ...EMPTY_PROFILE, ...data.profile });
       setMessageOk(true);
@@ -1445,508 +1301,110 @@ export default function ExhibitorShopPage() {
           </p>
 
           <section style={{ ...cardStyle, padding: 16, marginTop: 12 }}>
-            <label style={{ ...labelStyle, marginTop: 0 }}>
-              {redeemText(locale, 'profileDisplayName')}
-              <input
-                style={inputStyle}
-                value={profile.displayName}
-                onChange={(e) => updateField('displayName', e.target.value)}
-              />
-            </label>
-            <p style={{ fontSize: 12, color: '#64748b', margin: '6px 0 0' }}>
-              {redeemText(locale, 'profileDisplayNameNote', { name: exhibitor.name })}
+            <h2 style={{ fontSize: 16.5, fontWeight: 800, margin: 0 }}>
+              {redeemText(locale, 'aiKeySectionTitle')}
+            </h2>
+            <ExhibitorAiKeySection
+              eventId={eventId}
+              locale={locale}
+              callApi={callApi}
+              kind="shop"
+            />
+          </section>
+
+          <section style={{ ...cardStyle, padding: 16, marginTop: 16 }}>
+            <h2 style={{ fontSize: 16.5, fontWeight: 800, margin: 0 }}>
+              {redeemText(locale, 'shopPreviewTitle')}
+            </h2>
+            <p style={{ fontSize: 12.5, color: '#64748b', margin: '10px 0 0' }}>
+              {redeemText(locale, 'profilePreviewNoteShop')}
             </p>
-            <label style={labelStyle}>
-              {redeemText(locale, 'profileAddress')}
-              <input
-                style={inputStyle}
-                value={profile.address}
-                onChange={(e) => updateField('address', e.target.value)}
+            {profile.coverImageUrl && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={profile.coverImageUrl}
+                alt=""
+                style={{
+                  width: '100%',
+                  maxHeight: 220,
+                  objectFit: 'cover',
+                  borderRadius: 12,
+                  display: 'block',
+                  marginTop: 12,
+                }}
               />
-            </label>
-            <label style={labelStyle}>
-              {redeemText(locale, 'profilePhone')}
-              <input
-                style={inputStyle}
-                type="tel"
-                value={profile.phone}
-                onChange={(e) => updateField('phone', e.target.value)}
-              />
-            </label>
-            <label style={labelStyle}>
-              {redeemText(locale, 'profileHours')}
-              <input
-                style={inputStyle}
-                value={profile.hoursText}
-                placeholder={redeemText(locale, 'profileHoursPlaceholder')}
-                onChange={(e) => updateField('hoursText', e.target.value)}
-              />
-            </label>
-            <label style={labelStyle}>
-              {redeemText(locale, 'profileMenuName')}
-              <input
-                style={inputStyle}
-                value={profile.menuName}
-                onChange={(e) => updateField('menuName', e.target.value)}
-              />
-            </label>
-            <label style={labelStyle}>
-              {redeemText(locale, 'profileMenuDescription')}
-              <textarea
-                style={{ ...inputStyle, minHeight: 72 }}
-                value={profile.menuDescription}
-                onChange={(e) => updateField('menuDescription', e.target.value)}
-              />
-            </label>
-
-            <div
-              style={{
-                border: '1px solid #e2e8f0',
-                borderRadius: 12,
-                padding: '12px 14px 14px',
-                marginTop: 16,
-              }}
-            >
-              <p style={{ fontSize: 13, fontWeight: 600, margin: 0 }}>
-                {redeemText(locale, 'profileFreeDishTitle')}
-              </p>
-              <p style={{ fontSize: 12, color: '#64748b', margin: '6px 0 0' }}>
-                {redeemText(locale, 'profileFreeDishNote')}
-              </p>
-              <label style={labelStyle}>
-                {redeemText(locale, 'profileFreeDishName')}
-                <input
-                  style={inputStyle}
-                  value={(profile.freeDish ?? EMPTY_FREE_DISH).name}
-                  onChange={(e) => updateFreeDish('name', e.target.value)}
-                />
-              </label>
-              <label style={labelStyle}>
-                {redeemText(locale, 'profileFreeDishDescription')}
-                <textarea
-                  style={{ ...inputStyle, minHeight: 60 }}
-                  value={(profile.freeDish ?? EMPTY_FREE_DISH).description}
-                  onChange={(e) => updateFreeDish('description', e.target.value)}
-                />
-              </label>
-              {(profile.freeDish ?? EMPTY_FREE_DISH).photoUrl ? (
-                <div style={{ width: 96, marginTop: 12 }}>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
+            )}
+            <FieldRow
+              label={redeemText(locale, 'profileDisplayName')}
+              value={profile.displayName || exhibitor.name}
+            />
+            <FieldRow
+              label={redeemText(locale, 'profileAddress')}
+              value={profile.address || redeemText(locale, 'profileNotSetValue')}
+            />
+            <FieldRow
+              label={redeemText(locale, 'profilePhone')}
+              value={profile.phone || redeemText(locale, 'profileNotSetValue')}
+            />
+            <FieldRow
+              label={redeemText(locale, 'profileHours')}
+              value={profile.hoursText || redeemText(locale, 'profileNotSetValue')}
+            />
+            <FieldRow
+              label={redeemText(locale, 'profileMenuName')}
+              value={profile.menuName || redeemText(locale, 'profileNotSetValue')}
+            />
+            <FieldRow
+              label={redeemText(locale, 'profileMenuDescription')}
+              value={
+                profile.menuDescription ||
+                redeemText(locale, 'profileNotSetValue')
+              }
+            />
+            <FieldRow
+              label={redeemText(locale, 'profileDescription')}
+              value={profile.description || redeemText(locale, 'profileNotSetValue')}
+            />
+            {profile.photoUrls.length > 0 && (
+              <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
+                {profile.photoUrls.map((url) => (
+                  // eslint-disable-next-line @next/next/no-img-element
                   <img
-                    src={(profile.freeDish ?? EMPTY_FREE_DISH).photoUrl ?? ''}
+                    key={url}
+                    src={url}
                     alt=""
                     style={{
-                      width: 96,
-                      height: 96,
+                      width: 100,
+                      height: 75,
                       objectFit: 'cover',
                       borderRadius: 10,
                       border: '1px solid #e2e8f0',
                       display: 'block',
                     }}
                   />
-                  <button
-                    onClick={() => updateFreeDish('photoUrl', null)}
-                    style={{
-                      width: '100%',
-                      marginTop: 6,
-                      padding: '5px 0',
-                      fontSize: 12.5,
-                      fontWeight: 600,
-                      borderRadius: 8,
-                      border: '1px solid #fca5a5',
-                      backgroundColor: '#ffffff',
-                      color: '#b91c1c',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    {redeemText(locale, 'profilePhotoRemove')}
-                  </button>
-                </div>
-              ) : (
-                <label
-                  style={{
-                    display: 'inline-block',
-                    marginTop: 12,
-                    padding: '10px 16px',
-                    fontSize: 14,
-                    fontWeight: 700,
-                    borderRadius: 10,
-                    border: `1px solid ${VIOLET}`,
-                    color: VIOLET,
-                    backgroundColor: '#ffffff',
-                    cursor: freeDishPhotoUploading ? 'wait' : 'pointer',
-                    opacity: freeDishPhotoUploading ? 0.6 : 1,
-                  }}
-                >
-                  {redeemText(locale, 'profilePhotoAdd')}
-                  <input
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp"
-                    style={{ display: 'none' }}
-                    disabled={freeDishPhotoUploading}
-                    onChange={(e) => {
-                      void handleFreeDishPhotoSelect(e.target.files?.[0]);
-                      e.target.value = '';
-                    }}
-                  />
-                </label>
-              )}
-            </div>
-
-            <div
-              style={{
-                border: '1px solid #e2e8f0',
-                borderRadius: 12,
-                padding: '12px 14px 14px',
-                marginTop: 16,
-              }}
-            >
-              <p style={{ fontSize: 13, fontWeight: 600, margin: 0 }}>
-                {redeemText(locale, 'profileLoginRewardTitle')}
-              </p>
-              <p style={{ fontSize: 12, color: '#64748b', margin: '6px 0 0' }}>
-                {redeemText(locale, 'profileLoginRewardNote')}
-              </p>
-              <label style={labelStyle}>
-                {redeemText(locale, 'profileLoginRewardName')}
-                <input
-                  style={inputStyle}
-                  value={(profile.loginReward ?? EMPTY_FREE_DISH).name}
-                  onChange={(e) => updateLoginReward('name', e.target.value)}
-                />
-              </label>
-              <label style={labelStyle}>
-                {redeemText(locale, 'profileLoginRewardDescription')}
-                <textarea
-                  style={{ ...inputStyle, minHeight: 60 }}
-                  value={(profile.loginReward ?? EMPTY_FREE_DISH).description}
-                  onChange={(e) => updateLoginReward('description', e.target.value)}
-                />
-              </label>
-              {(profile.loginReward ?? EMPTY_FREE_DISH).photoUrl ? (
-                <div style={{ width: 96, marginTop: 12 }}>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={(profile.loginReward ?? EMPTY_FREE_DISH).photoUrl ?? ''}
-                    alt=""
-                    style={{
-                      width: 96,
-                      height: 96,
-                      objectFit: 'cover',
-                      borderRadius: 10,
-                      border: '1px solid #e2e8f0',
-                      display: 'block',
-                    }}
-                  />
-                  <button
-                    onClick={() => updateLoginReward('photoUrl', null)}
-                    style={{
-                      width: '100%',
-                      marginTop: 6,
-                      padding: '5px 0',
-                      fontSize: 12.5,
-                      fontWeight: 600,
-                      borderRadius: 8,
-                      border: '1px solid #fca5a5',
-                      backgroundColor: '#ffffff',
-                      color: '#b91c1c',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    {redeemText(locale, 'profilePhotoRemove')}
-                  </button>
-                </div>
-              ) : (
-                <label
-                  style={{
-                    display: 'inline-block',
-                    marginTop: 12,
-                    padding: '10px 16px',
-                    fontSize: 14,
-                    fontWeight: 700,
-                    borderRadius: 10,
-                    border: `1px solid ${VIOLET}`,
-                    color: VIOLET,
-                    backgroundColor: '#ffffff',
-                    cursor: loginRewardPhotoUploading ? 'wait' : 'pointer',
-                    opacity: loginRewardPhotoUploading ? 0.6 : 1,
-                  }}
-                >
-                  {redeemText(locale, 'profilePhotoAdd')}
-                  <input
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp"
-                    style={{ display: 'none' }}
-                    disabled={loginRewardPhotoUploading}
-                    onChange={(e) => {
-                      void handleLoginRewardPhotoSelect(e.target.files?.[0]);
-                      e.target.value = '';
-                    }}
-                  />
-                </label>
-              )}
-            </div>
-
-            <label style={labelStyle}>
-              {redeemText(locale, 'profileDescription')}
-              <textarea
-                style={{ ...inputStyle, minHeight: 96 }}
-                value={profile.description}
-                onChange={(e) => updateField('description', e.target.value)}
-              />
-            </label>
-
-            <div style={{ marginTop: 16 }}>
-              <p style={{ fontSize: 13, fontWeight: 600, margin: 0 }}>
-                {redeemText(locale, 'profileCoverImage')}
-              </p>
-              <p style={{ fontSize: 12, color: '#64748b', margin: '6px 0 0' }}>
-                {redeemText(locale, 'profileCoverImageNote')}
-              </p>
-              {profile.coverImageUrl ? (
-                <div style={{ marginTop: 10 }}>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={profile.coverImageUrl}
-                    alt=""
-                    style={{
-                      width: '100%',
-                      height: 180,
-                      objectFit: 'cover',
-                      borderRadius: 10,
-                      border: '1px solid #e2e8f0',
-                      display: 'block',
-                    }}
-                  />
-                  <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-                    <label
-                      style={{
-                        padding: '6px 14px',
-                        fontSize: 12.5,
-                        fontWeight: 600,
-                        borderRadius: 8,
-                        border: `1px solid ${VIOLET}`,
-                        backgroundColor: '#ffffff',
-                        color: VIOLET,
-                        cursor: coverPhotoUploading ? 'wait' : 'pointer',
-                        opacity: coverPhotoUploading ? 0.6 : 1,
-                      }}
-                    >
-                      {redeemText(locale, 'profileCoverImageReplace')}
-                      <input
-                        type="file"
-                        accept="image/jpeg,image/png,image/webp"
-                        style={{ display: 'none' }}
-                        disabled={coverPhotoUploading}
-                        onChange={(e) => {
-                          void handleCoverPhotoSelect(e.target.files?.[0]);
-                          e.target.value = '';
-                        }}
-                      />
-                    </label>
-                    <button
-                      onClick={handleRemoveCoverPhoto}
-                      style={{
-                        padding: '6px 14px',
-                        fontSize: 12.5,
-                        fontWeight: 600,
-                        borderRadius: 8,
-                        border: '1px solid #fca5a5',
-                        backgroundColor: '#ffffff',
-                        color: '#b91c1c',
-                        cursor: 'pointer',
-                      }}
-                    >
-                      {redeemText(locale, 'profilePhotoRemove')}
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <label
-                  style={{
-                    display: 'inline-block',
-                    marginTop: 10,
-                    padding: '10px 16px',
-                    fontSize: 14,
-                    fontWeight: 700,
-                    borderRadius: 10,
-                    border: `1px solid ${VIOLET}`,
-                    color: VIOLET,
-                    backgroundColor: '#ffffff',
-                    cursor: coverPhotoUploading ? 'wait' : 'pointer',
-                    opacity: coverPhotoUploading ? 0.6 : 1,
-                  }}
-                >
-                  {redeemText(locale, 'profilePhotoAdd')}
-                  <input
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp"
-                    style={{ display: 'none' }}
-                    disabled={coverPhotoUploading}
-                    onChange={(e) => {
-                      void handleCoverPhotoSelect(e.target.files?.[0]);
-                      e.target.value = '';
-                    }}
-                  />
-                </label>
-              )}
-            </div>
-
-            <div style={{ marginTop: 16 }}>
-              <p style={{ fontSize: 13, fontWeight: 600, margin: 0 }}>
-                {redeemText(locale, 'profilePhotos')}
-              </p>
-              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 10 }}>
-                {profile.photoUrls.map((url, index) => (
-                  <div key={url} style={{ width: 96 }}>
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={url}
-                      alt=""
-                      style={{
-                        width: 96,
-                        height: 96,
-                        objectFit: 'cover',
-                        borderRadius: 10,
-                        border: '1px solid #e2e8f0',
-                        display: 'block',
-                      }}
-                    />
-                    <button
-                      onClick={() => handleRemovePhoto(index)}
-                      style={{
-                        width: '100%',
-                        marginTop: 6,
-                        padding: '5px 0',
-                        fontSize: 12.5,
-                        fontWeight: 600,
-                        borderRadius: 8,
-                        border: '1px solid #fca5a5',
-                        backgroundColor: '#ffffff',
-                        color: '#b91c1c',
-                        cursor: 'pointer',
-                      }}
-                    >
-                      {redeemText(locale, 'profilePhotoRemove')}
-                    </button>
-                  </div>
                 ))}
               </div>
-              {profile.photoUrls.length < PHOTO_MAX && (
-                <label
-                  style={{
-                    display: 'inline-block',
-                    marginTop: 10,
-                    padding: '10px 16px',
-                    fontSize: 14,
-                    fontWeight: 700,
-                    borderRadius: 10,
-                    border: `1px solid ${VIOLET}`,
-                    color: VIOLET,
-                    backgroundColor: '#ffffff',
-                    cursor: photoUploading ? 'wait' : 'pointer',
-                    opacity: photoUploading ? 0.6 : 1,
-                  }}
-                >
-                  {redeemText(locale, 'profilePhotoAdd')}
-                  <input
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp"
-                    style={{ display: 'none' }}
-                    disabled={photoUploading}
-                    onChange={(e) => {
-                      void handlePhotoSelect(e.target.files?.[0]);
-                      e.target.value = '';
-                    }}
-                  />
-                </label>
-              )}
-            </div>
-
-            <label style={labelStyle}>
-              {redeemText(locale, 'profileInstagram')}
-              <input
-                style={inputStyle}
-                type="url"
-                placeholder="https://"
-                value={profile.instagramUrl}
-                onChange={(e) => updateField('instagramUrl', e.target.value)}
+            )}
+            {profile.freeDish && (
+              <FieldRow
+                label={redeemText(locale, 'profileFreeDishTitle')}
+                value={`${profile.freeDish.name}${profile.freeDish.description ? `\n${profile.freeDish.description}` : ''}`}
               />
-            </label>
-
-            <div style={{ marginTop: 16 }}>
-              <p style={{ fontSize: 13, fontWeight: 600, margin: 0 }}>
-                {redeemText(locale, 'profileLinks')}
-              </p>
-              <p style={{ fontSize: 12, color: '#64748b', margin: '6px 0 0' }}>
-                {redeemText(locale, 'profileLinksNote')}
-              </p>
-              {profile.links.map((link, index) => (
-                <div
-                  key={index}
-                  style={{
-                    border: '1px solid #e2e8f0',
-                    borderRadius: 12,
-                    padding: '10px 12px 12px',
-                    marginTop: 10,
-                  }}
-                >
-                  <label style={{ ...labelStyle, marginTop: 0 }}>
-                    {redeemText(locale, 'profileLinkLabel')}
-                    <input
-                      style={inputStyle}
-                      value={link.label}
-                      placeholder={redeemText(locale, 'profileLinkLabelPlaceholder')}
-                      onChange={(e) => updateLink(index, 'label', e.target.value)}
-                    />
-                  </label>
-                  <label style={labelStyle}>
-                    {redeemText(locale, 'profileLinkUrl')}
-                    <input
-                      style={inputStyle}
-                      type="url"
-                      placeholder="https://"
-                      value={link.url}
-                      onChange={(e) => updateLink(index, 'url', e.target.value)}
-                    />
-                  </label>
-                  <button
-                    onClick={() => handleRemoveLink(index)}
-                    style={{
-                      marginTop: 10,
-                      padding: '5px 12px',
-                      fontSize: 12.5,
-                      fontWeight: 600,
-                      borderRadius: 8,
-                      border: '1px solid #fca5a5',
-                      backgroundColor: '#ffffff',
-                      color: '#b91c1c',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    {redeemText(locale, 'profilePhotoRemove')}
-                  </button>
-                </div>
-              ))}
-              {profile.links.length < LINK_MAX && (
-                <button
-                  onClick={handleAddLink}
-                  style={{
-                    marginTop: 10,
-                    padding: '10px 16px',
-                    fontSize: 14,
-                    fontWeight: 700,
-                    borderRadius: 10,
-                    border: `1px solid ${VIOLET}`,
-                    color: VIOLET,
-                    backgroundColor: '#ffffff',
-                    cursor: 'pointer',
-                  }}
-                >
-                  {redeemText(locale, 'profileLinkAdd')}
-                </button>
-              )}
-            </div>
+            )}
+            {profile.loginReward && (
+              <FieldRow
+                label={redeemText(locale, 'profileLoginRewardTitle')}
+                value={`${profile.loginReward.name}${profile.loginReward.description ? `\n${profile.loginReward.description}` : ''}`}
+              />
+            )}
+            {profile.links.length > 0 && (
+              <FieldRow
+                label={redeemText(locale, 'profileLinks')}
+                value={profile.links
+                  .map((link) => `${link.label}: ${link.url}`)
+                  .join('\n')}
+              />
+            )}
             <label
               style={{
                 display: 'flex',
@@ -1961,19 +1419,12 @@ export default function ExhibitorShopPage() {
               <input
                 type="checkbox"
                 checked={profile.published}
-                onChange={(e) => updateField('published', e.target.checked)}
+                disabled={busy}
+                onChange={(e) => void handleTogglePublished(e.target.checked)}
                 style={{ width: 18, height: 18 }}
               />
               {redeemText(locale, 'profilePublished')}
             </label>
-
-            <button
-              onClick={() => void handleSave()}
-              disabled={busy}
-              style={{ ...primaryButtonStyle, marginTop: 20, opacity: busy ? 0.6 : 1 }}
-            >
-              {redeemText(locale, 'profileSaveButton')}
-            </button>
             {message && (
               <p
                 style={{
@@ -2136,105 +1587,63 @@ export default function ExhibitorShopPage() {
                   {redeemText(locale, 'viewAdPage')} ↗
                 </a>
               </p>
-              <label style={labelStyle}>
-                {redeemText(locale, 'advertiserDescriptionLabel')}
-                <textarea
-                  style={{ ...inputStyle, minHeight: 96 }}
-                  maxLength={1000}
-                  value={advertiserForm.description}
-                  onChange={(e) =>
-                    setAdvertiserForm((current) => ({
-                      ...current,
-                      description: e.target.value,
-                    }))
-                  }
+              <div
+                style={{
+                  borderTop: '1px solid #e2e8f0',
+                  marginTop: 16,
+                  paddingTop: 16,
+                }}
+              >
+                <h3 style={{ fontSize: 15, fontWeight: 800, margin: 0 }}>
+                  {redeemText(locale, 'aiKeySectionTitle')}
+                </h3>
+                <ExhibitorAiKeySection
+                  eventId={eventId}
+                  locale={locale}
+                  callApi={callApi}
+                  kind="advertiser"
                 />
-              </label>
-              <label style={labelStyle}>
-                {redeemText(locale, 'advertiserLinkLabel')}
-                <input
-                  style={inputStyle}
-                  type="url"
-                  placeholder="https://"
-                  value={advertiserForm.linkUrl ?? ''}
-                  onChange={(e) =>
-                    setAdvertiserForm((current) => ({
-                      ...current,
-                      linkUrl: e.target.value ? e.target.value : null,
-                    }))
-                  }
-                />
-              </label>
-              <p style={{ fontSize: 13, fontWeight: 600, margin: '14px 0 0' }}>
-                {redeemText(locale, 'advertiserImageLabel')}
-              </p>
-              {advertiserForm.imageUrl ? (
-                <div style={{ width: 160, marginTop: 10 }}>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
+              </div>
+              <div
+                style={{
+                  borderTop: '1px solid #e2e8f0',
+                  marginTop: 16,
+                  paddingTop: 4,
+                }}
+              >
+                <p style={{ fontSize: 12.5, color: '#64748b', margin: '10px 0 0' }}>
+                  {redeemText(locale, 'profilePreviewNoteAdvertiser')}
+                </p>
+                {advertiserForm.imageUrl && (
+                  // eslint-disable-next-line @next/next/no-img-element
                   <img
                     src={advertiserForm.imageUrl}
                     alt=""
                     style={{
-                      width: 160,
-                      height: 100,
-                      objectFit: 'cover',
-                      borderRadius: 10,
-                      border: '1px solid #e2e8f0',
-                      display: 'block',
-                    }}
-                  />
-                  <button
-                    onClick={() =>
-                      setAdvertiserForm((current) => ({
-                        ...current,
-                        imageUrl: null,
-                      }))
-                    }
-                    style={{
                       width: '100%',
-                      marginTop: 6,
-                      padding: '5px 0',
-                      fontSize: 12.5,
-                      fontWeight: 600,
-                      borderRadius: 8,
-                      border: '1px solid #fca5a5',
-                      backgroundColor: '#ffffff',
-                      color: '#b91c1c',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    {redeemText(locale, 'profilePhotoRemove')}
-                  </button>
-                </div>
-              ) : (
-                <label
-                  style={{
-                    display: 'inline-block',
-                    marginTop: 10,
-                    padding: '10px 16px',
-                    fontSize: 14,
-                    fontWeight: 700,
-                    borderRadius: 10,
-                    border: `1px solid ${VIOLET}`,
-                    color: VIOLET,
-                    backgroundColor: '#ffffff',
-                    cursor: advertiserPhotoUploading ? 'wait' : 'pointer',
-                    opacity: advertiserPhotoUploading ? 0.6 : 1,
-                  }}
-                >
-                  {redeemText(locale, 'profilePhotoAdd')}
-                  <input
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp"
-                    style={{ display: 'none' }}
-                    disabled={advertiserPhotoUploading}
-                    onChange={(e) => {
-                      void handleAdvertiserPhotoSelect(e.target.files?.[0]);
-                      e.target.value = '';
+                      maxHeight: 200,
+                      objectFit: 'cover',
+                      borderRadius: 12,
+                      display: 'block',
+                      marginTop: 12,
                     }}
                   />
-                </label>
-              )}
+                )}
+                <FieldRow
+                  label={redeemText(locale, 'advertiserDescriptionLabel')}
+                  value={
+                    advertiserForm.description ||
+                    redeemText(locale, 'profileNotSetValue')
+                  }
+                />
+                <FieldRow
+                  label={redeemText(locale, 'advertiserLinkLabel')}
+                  value={
+                    advertiserForm.linkUrl ||
+                    redeemText(locale, 'profileNotSetValue')
+                  }
+                />
+              </div>
               <div style={{ marginTop: 16 }}>
                 <p style={{ fontSize: 13, fontWeight: 600, margin: '0 0 8px' }}>
                   {redeemText(locale, 'pageStyleLabel')}
@@ -2254,7 +1663,8 @@ export default function ExhibitorShopPage() {
                     type="radio"
                     name="advertiser-page-style"
                     checked={pageStyle === 'basic'}
-                    onChange={() => setPageStyle('basic')}
+                    disabled={advertiserBusy}
+                    onChange={() => void handlePageStyleChange('basic')}
                     style={{ width: 17, height: 17 }}
                   />
                   {redeemText(locale, 'pageStyleBasic')}
@@ -2273,7 +1683,8 @@ export default function ExhibitorShopPage() {
                     type="radio"
                     name="advertiser-page-style"
                     checked={pageStyle === 'lp'}
-                    onChange={() => setPageStyle('lp')}
+                    disabled={advertiserBusy}
+                    onChange={() => void handlePageStyleChange('lp')}
                     style={{ width: 17, height: 17 }}
                   />
                   {redeemText(locale, 'pageStyleLp')}
@@ -2282,13 +1693,6 @@ export default function ExhibitorShopPage() {
                   {redeemText(locale, 'pageStyleNote')}
                 </p>
               </div>
-              <button
-                onClick={() => void handleAdvertiserPageSave()}
-                disabled={advertiserBusy}
-                style={{ ...primaryButtonStyle, marginTop: 16, opacity: advertiserBusy ? 0.6 : 1 }}
-              >
-                {redeemText(locale, 'advertiserPageSaveButton')}
-              </button>
               {advertiserMessage && (
                 <p style={{ fontSize: 13.5, fontWeight: 600, color: '#334155', marginTop: 12 }}>
                   {advertiserMessage}
@@ -2306,11 +1710,11 @@ export default function ExhibitorShopPage() {
                 <p style={{ fontSize: 13, fontWeight: 700, margin: 0 }}>
                   {redeemText(locale, 'adPreviewTitle')}
                 </p>
-                {adForm.imageUrl && (
+                {(shopAd?.ad.pending ?? shopAd?.ad.live)?.imageUrl && (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
-                    src={adForm.imageUrl}
-                    alt={adForm.title}
+                    src={(shopAd?.ad.pending ?? shopAd?.ad.live)?.imageUrl ?? ''}
+                    alt={(shopAd?.ad.pending ?? shopAd?.ad.live)?.title ?? ''}
                     style={{
                       width: 240,
                       maxWidth: '100%',
@@ -2324,11 +1728,11 @@ export default function ExhibitorShopPage() {
                   />
                 )}
                 <p style={{ fontSize: 15, fontWeight: 800, margin: '10px 0 0' }}>
-                  {adForm.title}
+                  {(shopAd?.ad.pending ?? shopAd?.ad.live)?.title ?? ''}
                 </p>
-                {adForm.text && (
+                {(shopAd?.ad.pending ?? shopAd?.ad.live)?.text && (
                   <p style={{ fontSize: 14, margin: '6px 0 0', whiteSpace: 'pre-wrap' }}>
-                    {adForm.text}
+                    {(shopAd?.ad.pending ?? shopAd?.ad.live)?.text}
                   </p>
                 )}
               </div>
@@ -2467,6 +1871,53 @@ export default function ExhibitorShopPage() {
                         ? redeemText(locale, 'adStatusRejected')
                         : redeemText(locale, 'adStatusNone')}
                 </p>
+                {isAdvertiser ? (
+                  <>
+                    {(shopAd.ad.pending ?? shopAd.ad.live) && (
+                      <div style={{ marginTop: 12 }}>
+                        {(shopAd.ad.pending ?? shopAd.ad.live)?.imageUrl && (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={(shopAd.ad.pending ?? shopAd.ad.live)?.imageUrl ?? ''}
+                            alt=""
+                            style={{
+                              width: 240,
+                              maxWidth: '100%',
+                              height: 150,
+                              objectFit: 'cover',
+                              borderRadius: 10,
+                              border: '1px solid #e2e8f0',
+                              display: 'block',
+                            }}
+                          />
+                        )}
+                        <p style={{ fontSize: 15, fontWeight: 800, margin: '10px 0 0' }}>
+                          {(shopAd.ad.pending ?? shopAd.ad.live)?.title}
+                        </p>
+                        {(shopAd.ad.pending ?? shopAd.ad.live)?.text && (
+                          <p style={{ fontSize: 14, margin: '6px 0 0', whiteSpace: 'pre-wrap' }}>
+                            {(shopAd.ad.pending ?? shopAd.ad.live)?.text}
+                          </p>
+                        )}
+                      </div>
+                    )}
+                    <p
+                      style={{
+                        fontSize: 13.5,
+                        color: '#475569',
+                        lineHeight: 1.7,
+                        marginTop: 16,
+                        padding: '12px 14px',
+                        borderRadius: 12,
+                        backgroundColor: '#f8fafc',
+                        border: '1px solid #e2e8f0',
+                      }}
+                    >
+                      {redeemText(locale, 'adEditViaAiNote')}
+                    </p>
+                  </>
+                ) : (
+                  <>
                 <label style={labelStyle}>
                   {redeemText(locale, 'adTitleLabel')}
                   <input
@@ -2578,6 +2029,8 @@ export default function ExhibitorShopPage() {
                 >
                   {redeemText(locale, 'adSubmitButton')}
                 </button>
+                  </>
+                )}
               </div>
               {adMessage && (
                 <p style={{ fontSize: 13.5, fontWeight: 600, color: '#334155', marginTop: 12 }}>

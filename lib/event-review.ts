@@ -457,6 +457,21 @@ export function validateReviewPhoto(input: {
   return { ok: true, extension };
 }
 
+/**
+ * AI連携（自分専用キー）でアップロードされた画像の検証。
+ * レビュー写真・店舗写真と同じ規則（jpg/png/webp、1枚5MBまで）を
+ * そのまま使う（検証の正本は validateReviewPhoto）。
+ */
+export const validateAiUploadPhoto = validateReviewPhoto;
+
+/** AI連携でアップロードされた画像の保存先パス。 */
+export function aiUploadStoragePath(
+  eventId: string,
+  fileName: string,
+): string {
+  return `events/${eventId}/ai-uploads/${fileName}`;
+}
+
 /** レビュー写真の保存先パス。 */
 export function reviewPhotoStoragePath(
   eventId: string,

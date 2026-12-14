@@ -70,6 +70,10 @@ import {
   consumeAiEditQuota,
   verifyAiEditKey,
 } from './event-ai-edit';
+import {
+  consumeExhibitorAiKeyQuota,
+  findExhibitorAiKey,
+} from './exhibitor-ai-key';
 
 /**
  * 初回パスワード変更ゲート。
@@ -220,4 +224,81 @@ export async function requireAiEditKey(
     };
   }
   return { keyId: verified.keyId, keyLabel: verified.label, event };
+}
+
+/**
+ * 参加店・協賛の自分専用キー版のガード（/api/ai/v1/me/... 用）。
+ * パスにプロジェクトID・参加店IDを含めず、キー単体から所属を特定する
+ * （lib/exhibitor-ai-key.ts の findExhibitorAiKey）。キーが指す
+ * 本人のレコードだけが対象になり、他店やプロジェクト設定には
+ * 構造的に触れない。
+ * - キーなし・不一致・失効済み=401、本人が削除済み=401
+ * - レート制限（主催者キーと同じ上限）を超えたら 429
+ * 主催者の初回パスワード変更ゲートは、自分専用キーには適用しない
+ * （キーは主催者ではなく本人の権限で動くため）。
+ * 主催者のAI編集キーは exhibitorAiKeys に無いためここでは通らない。
+ */
+export async function requireExhibitorAiKey(
+  request: Request,
+): Promise<
+  | {
+      keyId: string;
+      keyLabel: string;
+      eventId: string;
+      event: EventConfig;
+      exhibitor: EventExhibitor;
+    }
+  | { error: NextResponse }
+> {
+  const presented = request.headers.get('X-AI-Key');
+  const resolved = await findExhibitorAiKey(db, presented);
+  if (!resolved) {
+    return {
+      error: NextResponse.json(
+        {
+          error:
+            'キーが正しくありません。キーが失効している可能性があるため、店舗専用ページのAI連携でキーの状態を確認してください。',
+        },
+        { status: 401 },
+      ),
+    };
+  }
+  const event = await getEvent(resolved.eventId);
+  const exhibitor = event
+    ? await getExhibitor(resolved.eventId, resolved.exhibitorId)
+    : null;
+  if (!event || !exhibitor) {
+    return {
+      error: NextResponse.json(
+        {
+          error:
+            'このキーの参加店・協賛が見つかりません。店舗専用ページのAI連携でキーを発行し直してください。',
+        },
+        { status: 401 },
+      ),
+    };
+  }
+  const quota = await consumeExhibitorAiKeyQuota(
+    db,
+    resolved.eventId,
+    resolved.keyId,
+  );
+  if (!quota.allowed) {
+    return {
+      error: NextResponse.json(
+        {
+          error: `利用回数の上限に達しました。${quota.retryAfterSeconds}秒ほど待ってから再試行してください。`,
+          retryAfterSeconds: quota.retryAfterSeconds,
+        },
+        { status: 429 },
+      ),
+    };
+  }
+  return {
+    keyId: resolved.keyId,
+    keyLabel: resolved.label,
+    eventId: resolved.eventId,
+    event,
+    exhibitor,
+  };
 }
