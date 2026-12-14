@@ -52,6 +52,8 @@ function eventWith(status: EventConfig['status']): EventConfig {
     topPlacementPrice: null,
     loginBonusEnabled: false,
     loginBonusDays: 7,
+    gachaEnabled: false,
+    gachaPrizes: [],
     adsEnabled: false,
     adsSlots: 5,
     adsPrice: null,

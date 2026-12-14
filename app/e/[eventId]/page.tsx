@@ -50,6 +50,8 @@ import { SiteViewer } from '@/components/SiteViewer';
 import { themeCssVars, themePalette } from '@/lib/theme-color';
 import PoweredByFooter from '@/components/PoweredByFooter';
 import StampCelebration from '@/components/StampCelebration';
+import { GachaSection } from '@/components/GachaSection';
+import type { GachaView } from '@/lib/event-gacha';
 import { useEventHomeIcon } from '@/components/EventHomeIcon';
 import { resolveBandDisplayName } from '@/lib/event';
 import {
@@ -106,6 +108,8 @@ interface PublicEvent {
   appIconUrl?: string | null;
   /** 広告が有効か（広告一覧タイルの表示判定） */
   adsEnabled?: boolean;
+  /** ガチャが有効か（ガチャタイルの表示判定） */
+  gachaEnabled?: boolean;
   /** チャットの出し方（公開情報の chat。visible の間だけ入口を出す） */
   chat?: {
     visible: boolean;
@@ -1045,6 +1049,9 @@ export default function EventVisitorPage() {
   const [loginBonus, setLoginBonus] = useState<MemberLoginBonus | null>(null);
   const [loginBusy, setLoginBusy] = useState(false);
   const [loginMessage, setLoginMessage] = useState('');
+  // ガチャの状態（未登録・未取得なら null。当選クーポンは取得済み
+  // クーポンの一覧にも出すため、ガチャがオフでも状態は読む）
+  const [gachaView, setGachaView] = useState<GachaView | null>(null);
   // 達成セレブレーション表示中の無料クーポン（null = 出していない）
   const [celebrationCoupon, setCelebrationCoupon] = useState<MemberFreeCoupon | null>(null);
   // セッション内でお祝い済みのクーポン（localStorage が使えない環境の代替）
@@ -1790,6 +1797,24 @@ export default function EventVisitorPage() {
     }
   };
 
+  // ガチャの状態（抽選結果と当選クーポン）。ガチャがオフの
+  // プロジェクトでも、発行済みの当選クーポンを取得済みクーポンの
+  // 一覧に出すため状態は読む（タイルの表示は公開情報で判定する）。
+  const loadGacha = async (currentUser: User) => {
+    try {
+      const idToken = await currentUser.getIdToken();
+      const res = await fetch(`/api/events/${eventId}/gacha`, {
+        headers: { Authorization: `Bearer ${idToken}` },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setGachaView((data.gacha as GachaView | null) ?? null);
+      }
+    } catch {
+      // 同上
+    }
+  };
+
   // レビューは、スタンプをもらった店についてだけ書ける（資格判定はAPI側）
   const loadMyReviews = async (currentUser: User) => {
     try {
@@ -1814,6 +1839,7 @@ export default function EventVisitorPage() {
     void loadNotices(user, locale);
     void loadMyStamps(user);
     void loadLoginBonus(user);
+    void loadGacha(user);
     void loadMyReviews(user);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, eventId, locale]);
@@ -2100,12 +2126,16 @@ export default function EventVisitorPage() {
     hasStampCard: Boolean(stampCard),
     stampRemaining: stampCard?.remaining ?? 0,
     myClaimsCount: myClaims.length,
+    gachaCouponCount: gachaView?.coupon ? 1 : 0,
     couponsCount: coupons.length,
     noticesCount: notices.length,
     reviewableShopsCount: reviewableShops.length,
     loginBonusEnabled: Boolean(loginBonus?.enabled),
     loginBonusCountInCycle: loginBonus?.countInCycle ?? 0,
     loginBonusGoalDays: loginBonus?.goalDays ?? 0,
+    gachaEnabled: event.gachaEnabled === true,
+    gachaDrawn: gachaView?.drawn === true,
+    gachaWon: gachaView?.coupon != null,
     infoPdfsCount: infoPdfs.length,
     linksCount: event.links?.length ?? 0,
     adsEnabled: event.adsEnabled === true,
@@ -2146,6 +2176,14 @@ export default function EventVisitorPage() {
           : arrow;
       case 'loginBonus':
         return `${tile.meta.countInCycle} / ${tile.meta.goalDays} ${arrow}`;
+      case 'gacha':
+        return `${
+          tile.meta.won
+            ? uiText(locale, 'gachaTileMetaWon')
+            : tile.meta.drawn
+              ? uiText(locale, 'gachaTileMetaDrawn')
+              : uiText(locale, 'gachaTileMetaNotDrawn')
+        } ${arrow}`;
       case 'qrStored':
         return `${uiText(locale, tile.meta.stored ? 'admissionQrStored' : 'admissionQrNotStored')} ${arrow}`;
       case 'none':
@@ -2825,7 +2863,7 @@ export default function EventVisitorPage() {
           {openSection === 'my-coupons' && (
             <div ref={openContentRef} style={{ scrollMarginTop: 12, marginTop: 12 }}>
               {sectionCloseRow}
-          {myClaims.length > 0 && (
+          {(myClaims.length > 0 || gachaView?.coupon) && (
             <>
               <h2
                 style={{
@@ -2843,9 +2881,84 @@ export default function EventVisitorPage() {
                 </svg>
                 <span style={{ flex: 1 }}>{uiText(locale, 'myCouponsTitle')}</span>
                 <span style={{ fontSize: 13, color: '#64748b', fontWeight: 600 }}>
-                  {uiText(locale, 'itemsCount', { count: String(myClaims.length) })}
+                  {uiText(locale, 'itemsCount', {
+                    count: String(myClaims.length + (gachaView?.coupon ? 1 : 0)),
+                  })}
                 </span>
               </h2>
+              {gachaView?.coupon && (
+                <article
+                  style={{
+                    background:
+                      gachaView.coupon.status === 'used'
+                        ? '#e9edf2'
+                        : 'linear-gradient(180deg, #FFFBF0, #FBF3E2)',
+                    border:
+                      gachaView.coupon.status === 'used'
+                        ? '1px solid #e2e8f0'
+                        : '1px solid #E9D6AE',
+                    borderRadius: 16,
+                    padding: 16,
+                    marginTop: 12,
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <span
+                      style={{
+                        backgroundColor:
+                          gachaView.coupon.status === 'used' ? '#6b7280' : VIOLET,
+                        color: '#ffffff',
+                        borderRadius: 6,
+                        padding: '3px 10px',
+                        fontWeight: 700,
+                        fontSize: 12,
+                      }}
+                    >
+                      {gachaView.coupon.status === 'used'
+                        ? uiText(locale, 'usedStamp')
+                        : uiText(locale, 'claimedBadge')}
+                    </span>
+                    <span style={{ fontSize: 13, color: '#475569' }}>
+                      🎁 {uiText(locale, 'gachaCouponTitle')}
+                      {gachaView.rank !== null &&
+                        `（${uiText(locale, 'gachaRankLabel', { rank: String(gachaView.rank) })}）`}
+                    </span>
+                  </div>
+                  <div style={{ fontWeight: 800, fontSize: 17, marginTop: 8 }}>
+                    {gachaView.prizeName}
+                  </div>
+                  {gachaView.coupon.status === 'used' ? (
+                    <p style={{ fontSize: 13, margin: '6px 0 0', color: '#6b7280' }}>
+                      {gachaView.coupon.usedExhibitorName
+                        ? uiText(locale, 'freeCouponUsed', {
+                            shop: gachaView.coupon.usedExhibitorName,
+                          })
+                        : uiText(locale, 'redeemedNote')}
+                    </p>
+                  ) : (
+                    <>
+                      <div
+                        style={{
+                          marginTop: 14,
+                          backgroundColor: '#ffffff',
+                          borderRadius: 14,
+                          padding: 14,
+                          display: 'flex',
+                          justifyContent: 'center',
+                        }}
+                      >
+                        <QRCodeSVG
+                          value={buildFreeCouponQrPayload(eventId, gachaView.coupon.id)}
+                          size={176}
+                        />
+                      </div>
+                      <p style={{ fontSize: 13, margin: '10px 0 0', color: '#475569', textAlign: 'center' }}>
+                        {uiText(locale, 'freeCouponNote')}
+                      </p>
+                    </>
+                  )}
+                </article>
+              )}
               {myClaims.map((claim) => {
                 const catalogCoupon = couponById.get(claim.couponId);
                 const useWindowText =
@@ -3564,6 +3677,38 @@ export default function EventVisitorPage() {
             </section>
           )}
 
+            </div>
+          )}
+
+          {openSection === 'gacha' && (
+            <div ref={openContentRef} style={{ scrollMarginTop: 12, marginTop: 12 }}>
+              {sectionCloseRow}
+              {user && event.gachaEnabled === true && (
+                <section style={{ marginTop: 28 }}>
+                  <h2
+                    style={{
+                      fontSize: 17,
+                      fontWeight: 800,
+                      margin: 0,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 8,
+                    }}
+                  >
+                    <span aria-hidden="true">🎁</span>
+                    <span style={{ flex: 1 }}>{uiText(locale, 'gachaTitle')}</span>
+                  </h2>
+                  <div style={{ marginTop: 12 }}>
+                    <GachaSection
+                      eventId={eventId}
+                      locale={locale}
+                      user={user}
+                      view={gachaView}
+                      onViewChange={setGachaView}
+                    />
+                  </div>
+                </section>
+              )}
             </div>
           )}
 

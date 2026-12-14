@@ -83,6 +83,30 @@ export interface CouponSettings {
   mode: CouponPostingMode;
 }
 
+/** ガチャの等位の最大値（1等〜10等まで設定できる）。 */
+export const MAX_GACHA_RANK = 10;
+
+/**
+ * ガチャの等位設定（1等〜10等、主催者が自由に設定する。初詣と同じ形）。
+ * プロジェクトドキュメントの gachaPrizes フィールドに配列で持つ。
+ * - name: 当選クーポンの名前。当選すると、この名前のクーポン
+ *   （景品クーポン）が参加者に発行される（実体は lib/event-gacha.ts）。
+ * - probability: 当選確率（整数%）。全等位の合計は100以下で、
+ *   満たない分はハズレになる。
+ * - stock: その等位の当選本数の上限（プロジェクト全体）。null は無制限。
+ * - 景品名が空か確率0の等位は無効（抽選対象にならない）。
+ */
+export interface GachaPrize {
+  /** 等位（1〜10） */
+  rank: number;
+  /** 当選クーポンの名前（主催者が書いた原文のまま表示する。自動翻訳しない） */
+  name: string;
+  /** 当選確率（整数%、0〜100） */
+  probability: number;
+  /** 当選本数の上限。null は無制限 */
+  stock: number | null;
+}
+
 /** クーポン設定の既定値（導入前のプロジェクトの従来動作＝全件承認制）。 */
 export const DEFAULT_COUPON_SETTINGS: CouponSettings = {
   enabled: true,
@@ -367,6 +391,22 @@ export interface EventConfig {
    */
   loginBonusDays: number;
   /**
+   * ガチャを使うかどうか（主催者がプロジェクト設定で設定する。既定オフ）。
+   * オンにすると参加者画面にガチャのタイルが出て、登録済みの参加者が
+   * 1人1プロジェクトにつき1回だけ回せる。当選すると当選クーポンが
+   * 発行される（実体は lib/event-gacha.ts）。スタンプ達成の無料クーポン
+   * とは別物で、ガチャの結果はスタンプの進行に影響しない。
+   * 導入前に作られたプロジェクトには項目自体が無いため、読み取り時は
+   * オフに倒す。
+   */
+  gachaEnabled: boolean;
+  /**
+   * ガチャの等位設定（1等〜10等）。gachaEnabled がオンでも、設定が
+   * 無い等位は抽選対象にならない。導入前に作られたプロジェクトには
+   * 項目自体が無いため、読み取り時は空配列に倒す。
+   */
+  gachaPrizes: GachaPrize[];
+  /**
    * 特設サイトの広告ページ（参加店の広告枠）を有効にするか。主催者が
    * 特設サイト編集画面で設定する。既定オフ。オンの間、参加店は
    * adsPrice の月額（0 なら無料）を払って広告を出せ、主催者の承認を
@@ -535,6 +575,8 @@ export interface CreateEventInput {
   reviewCategories?: string[];
   loginBonusEnabled?: boolean;
   loginBonusDays?: number;
+  gachaEnabled?: boolean;
+  gachaPrizes?: GachaPrize[];
   adsEnabled?: boolean;
   adsSlots?: number;
   adsPrice?: number | null;
@@ -1501,4 +1543,178 @@ export function subscriberUsage(
   const percent = Math.min(100, Math.round(ratio * 100));
   const level: SubscriberUsageLevel = ratio >= 1 ? 'full' : ratio >= 0.9 ? 'warning' : 'normal';
   return { percent, level };
+}
+
+/** ガチャ ON/OFF を防御的に読む（読み取り用）。true のみ有効。 */
+export function parseGachaEnabled(value: unknown): boolean {
+  return value === true;
+}
+
+/**
+ * ガチャ ON/OFF の入力を検証して正規化する（書き込み用）。
+ * 未指定はオフ。それ以外の型は throw。
+ */
+export function normalizeGachaEnabled(input: unknown): boolean {
+  if (input === undefined || input === null) return false;
+  if (typeof input !== 'boolean') {
+    throw new Error('ガチャの設定形式が不正です');
+  }
+  return input;
+}
+
+function readGachaPrizeFields(
+  item: unknown,
+): { rank: unknown; name: string; probability: unknown; stock: unknown } | null {
+  if (!item || typeof item !== 'object') return null;
+  const raw = item as {
+    rank?: unknown;
+    name?: unknown;
+    probability?: unknown;
+    stock?: unknown;
+  };
+  return {
+    rank: raw.rank,
+    name: typeof raw.name === 'string' ? raw.name.trim() : '',
+    probability: raw.probability,
+    stock: raw.stock,
+  };
+}
+
+/**
+ * ガチャ等位設定の入力を検証して正規化する（書き込み用。不正なら throw。
+ * 初詣の normalizeGachaPrizes と同じ規則）。
+ * - 等位は 1〜MAX_GACHA_RANK の整数で、重複はエラー
+ * - 確率は 0〜100 の整数。当選本数（stock）は null（無制限）か 0 以上の整数
+ * - 確率が 0 より大きい等位には景品名（当選クーポンの名前）が必須
+ * - 全等位の確率の合計は 100 以下（満たない分はハズレ）
+ * - 景品名が空・確率0・本数未指定の「空の枠」は未指定として読み飛ばす
+ *   （設定画面の空行がこれに当たる）
+ * 戻り値は等位の昇順に並べる。
+ */
+export function normalizeGachaPrizes(input: unknown): GachaPrize[] {
+  if (input === undefined || input === null) return [];
+  if (!Array.isArray(input)) throw new Error('ガチャ設定の形式が不正です');
+  const prizes: GachaPrize[] = [];
+  const seenRanks = new Set<number>();
+  for (const item of input) {
+    const fields = readGachaPrizeFields(item);
+    if (!fields) throw new Error('ガチャ設定の形式が不正です');
+    const { rank, name, probability, stock } = fields;
+    if (
+      typeof rank !== 'number' ||
+      !Number.isInteger(rank) ||
+      rank < 1 ||
+      rank > MAX_GACHA_RANK
+    ) {
+      throw new Error(`ガチャの等位は1〜${MAX_GACHA_RANK}で指定してください`);
+    }
+    if (
+      probability !== undefined &&
+      probability !== null &&
+      (typeof probability !== 'number' ||
+        !Number.isInteger(probability) ||
+        probability < 0 ||
+        probability > 100)
+    ) {
+      throw new Error('ガチャの当選確率は0〜100の整数で指定してください');
+    }
+    if (
+      stock !== undefined &&
+      stock !== null &&
+      (typeof stock !== 'number' || !Number.isInteger(stock) || stock < 0)
+    ) {
+      throw new Error('ガチャの当選本数は0以上の整数か、無制限で指定してください');
+    }
+    const normalizedProbability =
+      typeof probability === 'number' ? probability : 0;
+    const normalizedStock = typeof stock === 'number' ? stock : null;
+    // 空の枠（設定画面の未入力行）は読み飛ばす
+    if (!name && normalizedProbability === 0 && normalizedStock === null) {
+      continue;
+    }
+    if (seenRanks.has(rank)) {
+      throw new Error('ガチャの等位が重複しています');
+    }
+    seenRanks.add(rank);
+    if (normalizedProbability > 0 && !name) {
+      throw new Error(`${rank}等の景品名を入力してください`);
+    }
+    prizes.push({
+      rank,
+      name,
+      probability: normalizedProbability,
+      stock: normalizedStock,
+    });
+  }
+  const total = prizes.reduce((sum, prize) => sum + prize.probability, 0);
+  if (total > 100) {
+    throw new Error('ガチャの当選確率の合計は100%以内にしてください');
+  }
+  return prizes.sort((a, b) => a.rank - b.rank);
+}
+
+/**
+ * 保存済みのガチャ等位設定を防御的に読む（読み取り用。throw しない）。
+ * 項目が無い旧プロジェクトは空配列。不正な要素は落とし、等位の昇順に並べる。
+ */
+export function parseGachaPrizes(value: unknown): GachaPrize[] {
+  if (!Array.isArray(value)) return [];
+  const prizes: GachaPrize[] = [];
+  const seenRanks = new Set<number>();
+  for (const item of value) {
+    const fields = readGachaPrizeFields(item);
+    if (!fields) continue;
+    const { rank, name, probability, stock } = fields;
+    if (
+      typeof rank !== 'number' ||
+      !Number.isInteger(rank) ||
+      rank < 1 ||
+      rank > MAX_GACHA_RANK ||
+      seenRanks.has(rank)
+    ) {
+      continue;
+    }
+    if (
+      typeof probability !== 'number' ||
+      !Number.isInteger(probability) ||
+      probability < 0 ||
+      probability > 100
+    ) {
+      continue;
+    }
+    if (
+      stock !== null &&
+      stock !== undefined &&
+      (typeof stock !== 'number' || !Number.isInteger(stock) || stock < 0)
+    ) {
+      continue;
+    }
+    seenRanks.add(rank);
+    prizes.push({
+      rank,
+      name,
+      probability,
+      stock: typeof stock === 'number' ? stock : null,
+    });
+  }
+  return prizes.sort((a, b) => a.rank - b.rank);
+}
+
+/**
+ * ガチャ設定の変更が「景品に影響する変更」かどうか（純粋関数）。
+ * AI編集の確認ルール用: オンオフの切り替え、等位の追加・削除、
+ * 景品名・確率・当選上限の変更は、景品（当選クーポン）の出方を
+ * 変えるため、主催者の確認を必須にする。同じ内容の再送は影響なし。
+ */
+export function gachaSettingsChangeAffectsPrizes(
+  before: { gachaEnabled: boolean; gachaPrizes: GachaPrize[] },
+  after: { gachaEnabled: boolean; gachaPrizes: GachaPrize[] },
+): boolean {
+  if (before.gachaEnabled !== after.gachaEnabled) return true;
+  const key = (prizes: GachaPrize[]) =>
+    [...prizes]
+      .sort((a, b) => a.rank - b.rank)
+      .map((p) => `${p.rank}:${p.name}:${p.probability}:${p.stock ?? ''}`)
+      .join('|');
+  return key(before.gachaPrizes) !== key(after.gachaPrizes);
 }

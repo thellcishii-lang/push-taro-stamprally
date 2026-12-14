@@ -140,6 +140,16 @@ describe('celebrationCouponKind', () => {
     expect(celebrationCouponKind({ kind: 'other' })).toBe('stamp');
   });
 
+  it('ガチャ当選クーポンはセレブレーションの対象にならない', () => {
+    const gachaCoupon = coupon({ id: 'fc-gacha', kind: 'gacha', round: 1 });
+    expect(pickCelebrationCoupon([gachaCoupon], noneCelebrated)).toBeNull();
+    // ガチャ当選と達成クーポンが両方あれば、達成クーポンだけが選ばれる
+    const stampCoupon = coupon({ id: 'fc-stamp', kind: 'stamp', round: 1 });
+    expect(
+      pickCelebrationCoupon([gachaCoupon, stampCoupon], noneCelebrated),
+    ).toEqual(stampCoupon);
+  });
+
   it('ログインボーナスのクーポンもセレブレーションの対象になる', () => {
     const loginCoupon = coupon({ id: 'fc-login', kind: 'login', round: 2 });
     expect(pickCelebrationCoupon([loginCoupon], noneCelebrated)).toEqual(

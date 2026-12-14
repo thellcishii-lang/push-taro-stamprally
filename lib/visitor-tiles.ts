@@ -7,9 +7,9 @@
 // もう一度押すと閉じる）。
 //
 // チャット（S7）は別ページへのリンクタイルとしてここに足した。
-// ガチャ（S8）も、ここにタイル定義と表示条件を足し、画面側に
-// 展開ブロックを1つ足す形で増やせる。表示条件の判定と並び順は
-// このファイルが持ち、画面は描画だけを行う。
+// ガチャ（S8）は展開セクションタイルとして足した（プレゼントの
+// アイコン）。表示条件の判定と並び順はこのファイルが持ち、画面は
+// 描画だけを行う。
 
 import type { UiTextKey } from './ui-text';
 
@@ -21,6 +21,7 @@ export type VisitorTileId =
   | 'notices'
   | 'reviews'
   | 'login-bonus'
+  | 'gacha'
   | 'chat'
   | 'pdf'
   | 'links'
@@ -33,6 +34,7 @@ export type VisitorTileMeta =
   | { type: 'count'; count: number }
   | { type: 'stamps'; remaining: number }
   | { type: 'loginBonus'; countInCycle: number; goalDays: number }
+  | { type: 'gacha'; drawn: boolean; won: boolean }
   | { type: 'qrStored'; stored: boolean }
   | { type: 'none' };
 
@@ -65,6 +67,11 @@ export interface VisitorTileInput {
   stampRemaining: number;
   /** 取得済みクーポンの件数。 */
   myClaimsCount: number;
+  /**
+   * ガチャ当選クーポンの件数（0 か 1）。取得済みクーポンの一覧にも
+   * 出すため、「取得済みクーポン」タイルの件数に足す。
+   */
+  gachaCouponCount: number;
   /** クーポンカタログの件数。 */
   couponsCount: number;
   /** お知らせの件数。 */
@@ -77,6 +84,12 @@ export interface VisitorTileInput {
   loginBonusCountInCycle: number;
   /** ログインボーナスの達成日数（補助行の表示用）。 */
   loginBonusGoalDays: number;
+  /** ガチャが有効か（公開情報の gachaEnabled）。 */
+  gachaEnabled: boolean;
+  /** ガチャを抽選済みか（補助行の表示用）。 */
+  gachaDrawn: boolean;
+  /** ガチャで当選したか（補助行の表示用）。 */
+  gachaWon: boolean;
   /** 案内PDFの件数。 */
   infoPdfsCount: number;
   /** 主催者リンクの件数。 */
@@ -97,7 +110,7 @@ export interface VisitorTileInput {
  * 表示するタイルを並び順で返す。
  *
  * 並びは「日常の中心（スタンプ・クーポン・お知らせ）→ レビュー・
- * ログインボーナス → チャット → 案内（PDF・リンク・広告）→
+ * ログインボーナス・ガチャ → チャット → 案内（PDF・リンク・広告）→
  * 入場用QR → 言語」。言語タイルは常時出す（登録前でも言語を
  * 切り替えられるように）。案内PDF・主催者リンク・広告も登録前
  * から見える（従来の表示と同じ）。チャットは登録前でも入口を
@@ -114,13 +127,16 @@ export function buildVisitorTiles(input: VisitorTileInput): VisitorTile[] {
       meta: { type: 'stamps', remaining: input.stampRemaining },
     });
   }
-  if (input.memberVisible && input.myClaimsCount > 0) {
+  // 取得済みクーポンは通常クーポンの取得記録とガチャ当選クーポンを
+  // 合わせて数える（当選クーポンも同じ一覧に出すため）
+  const myCouponsCount = input.myClaimsCount + input.gachaCouponCount;
+  if (input.memberVisible && myCouponsCount > 0) {
     tiles.push({
       id: 'my-coupons',
       kind: 'section',
       icon: '🎫',
       labelKey: 'myCouponsTitle',
-      meta: { type: 'count', count: input.myClaimsCount },
+      meta: { type: 'count', count: myCouponsCount },
     });
   }
   if (input.memberVisible && input.couponsCount > 0) {
@@ -160,6 +176,19 @@ export function buildVisitorTiles(input: VisitorTileInput): VisitorTile[] {
         type: 'loginBonus',
         countInCycle: input.loginBonusCountInCycle,
         goalDays: input.loginBonusGoalDays,
+      },
+    });
+  }
+  if (input.memberVisible && input.gachaEnabled) {
+    tiles.push({
+      id: 'gacha',
+      kind: 'section',
+      icon: '🎁',
+      labelKey: 'gachaTitle',
+      meta: {
+        type: 'gacha',
+        drawn: input.gachaDrawn,
+        won: input.gachaWon,
       },
     });
   }

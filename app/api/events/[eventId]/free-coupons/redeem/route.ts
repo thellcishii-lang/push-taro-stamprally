@@ -47,7 +47,7 @@ export async function POST(
       { status: result.status },
     );
   }
-  // kind（'stamp' | 'login'）で消込画面の表示文を出し分ける
+  // kind（'stamp' | 'login' | 'gacha'）で消込画面の表示文を出し分ける
   return NextResponse.json({
     ok: true,
     freeCouponId: result.freeCouponId,

@@ -22,6 +22,7 @@ import {
   pickAiSiteSettings,
   recordAiEditLog,
   revokeAiEditKey,
+  summarizeGachaSettingsDiff,
   summarizeSiteSeoDiff,
   summarizeSiteSettingsDiff,
   verifyAiEditKey,
@@ -392,5 +393,31 @@ describe('編集履歴', () => {
       target: 'notices',
       summary: 'お知らせを追加しました',
     });
+  });
+});
+
+describe('ガチャ設定の差分要約', () => {
+  it('変更が無ければその旨を返す', () => {
+    const settings = {
+      gachaEnabled: true,
+      gachaPrizes: [{ rank: 1, name: 'お守り', probability: 10, stock: null }],
+    };
+    expect(summarizeGachaSettingsDiff(settings, { ...settings })).toEqual([]);
+  });
+
+  it('オンオフと等位の変更を日本語で要約する', () => {
+    const diff = summarizeGachaSettingsDiff(
+      { gachaEnabled: false, gachaPrizes: [] },
+      {
+        gachaEnabled: true,
+        gachaPrizes: [
+          { rank: 1, name: '500円引きクーポン', probability: 10, stock: 5 },
+          { rank: 2, name: 'お菓子', probability: 20, stock: null },
+        ],
+      },
+    );
+    expect(diff.join('')).toContain('ガチャを有効にしました');
+    expect(diff.join('')).toContain('1等「500円引きクーポン」');
+    expect(diff.join('')).toContain('2等「お菓子」');
   });
 });

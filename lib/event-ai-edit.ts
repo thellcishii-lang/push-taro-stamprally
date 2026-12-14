@@ -22,6 +22,7 @@ import {
 } from './event-social';
 import type { SiteSettings } from './event-site';
 import type { SiteSeo } from './event-site-seo';
+import type { GachaPrize } from './event';
 
 export const EVENT_AI_EDIT_KEYS_COLLECTION = 'aiEditKeys';
 export const EVENT_AI_EDIT_LOGS_COLLECTION = 'aiEditLogs';
@@ -303,6 +304,42 @@ export function summarizeSiteSettingsDiff(
   }
   if (!same(before.topBlocks, after.topBlocks)) {
     lines.push(`トップの説明ブロックを ${after.topBlocks.length} 件に変更しました`);
+  }
+  return lines;
+}
+
+/**
+ * ガチャ設定の変更要約（純粋関数）。AI編集の応答 summary と
+ * 確認待ち（409）の提示内容に使う。
+ */
+export function summarizeGachaSettingsDiff(
+  before: { gachaEnabled: boolean; gachaPrizes: GachaPrize[] },
+  after: { gachaEnabled: boolean; gachaPrizes: GachaPrize[] },
+): string[] {
+  const lines: string[] = [];
+  if (before.gachaEnabled !== after.gachaEnabled) {
+    lines.push(
+      after.gachaEnabled
+        ? 'ガチャを有効にしました'
+        : 'ガチャを無効にしました（発行済みの当選クーポンはそのまま使えます）',
+    );
+  }
+  const describe = (prizes: GachaPrize[]) =>
+    [...prizes]
+      .sort((a, b) => a.rank - b.rank)
+      .map(
+        (p) =>
+          `${p.rank}等「${p.name}」${p.probability}%${p.stock === null ? '' : `（上限${p.stock}本）`}`,
+      )
+      .join('、');
+  const beforeText = describe(before.gachaPrizes);
+  const afterText = describe(after.gachaPrizes);
+  if (beforeText !== afterText) {
+    lines.push(
+      afterText
+        ? `ガチャの景品を設定しました（${afterText}）`
+        : 'ガチャの景品設定をすべて外しました',
+    );
   }
   return lines;
 }

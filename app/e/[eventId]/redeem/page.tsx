@@ -565,7 +565,9 @@ export default function ExhibitorRedeemPage() {
           text:
             data.kind === 'login'
               ? redeemText(locale, 'loginRedeemDone')
-              : redeemText(locale, 'freeRedeemDone'),
+              : data.kind === 'gacha'
+                ? redeemText(locale, 'gachaRedeemDone')
+                : redeemText(locale, 'freeRedeemDone'),
           at: new Date(),
         });
       } catch (e) {

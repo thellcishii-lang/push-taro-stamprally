@@ -82,6 +82,19 @@ describe('問い合わせチャットの自動返信エンドポイント', () =
       chatReply:
         'https://example.com/api/ai/v1/events/event-1/chat/threads/{threadId}/reply',
     });
+  });
+
+  it('includes the gacha settings endpoint and confirmation rule', () => {
+    expect(aiEditEndpoints('https://example.com/', 'event-1')).toMatchObject({
+      gacha: 'https://example.com/api/ai/v1/events/event-1/gacha',
+    });
+    const guide = buildAiEditGuide('https://example.com');
+    expect(guide).toContain('ガチャ設定（gacha）');
+    expect(guide).toContain('confirmed: true');
+    expect(guide).toContain('スタンプ達成の無料クーポンとは別');
+  });
+
+  it('guides the AI to escalate questions it cannot answer from site data', () => {
     const guide = buildAiEditGuide('https://example.com');
     expect(guide).toContain('問い合わせチャットの自動返信');
     expect(guide).toContain('推測で答えないでください');
