@@ -15,6 +15,13 @@ service cloud.firestore {
       allow read, write: if isAdmin();
     }
 
+    // Authenticator 連携のドキュメント（authenticator_links/{recoveryId}）
+    // には TOTP のシード（seedBase32）が入る。クライアントからの直接
+    // アクセスは一切認めず、読み書きはサーバーAPI（Admin SDK）経由のみ。
+    match /authenticator_links/{recoveryId} {
+      allow read, write: if isAdmin();
+    }
+
     // Production data is normally accessed through server APIs. Direct client
     // access is reserved for the authenticated administrator test console.
     match /{document=**} {
