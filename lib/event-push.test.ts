@@ -9,8 +9,10 @@ import {
   jstDateTimeString,
   localizedCampaignTexts,
   parseCampaignAttachment,
+  pushLinkUrls,
   readCampaignAttachment,
 } from './event-push';
+import { eventVisitorUrl, resolveAppOrigin } from './app-origin';
 
 describe('isValidScheduleDateTime', () => {
   it('分単位の時刻を受け付ける（15分刻みでなくてもよい）', () => {
@@ -290,5 +292,33 @@ describe('localizedCampaignTexts', () => {
       expect(text.title).toBe('お知らせ');
       expect(text.body).toBe('本文です');
     }
+  });
+});
+
+describe('pushLinkUrls', () => {
+  it('タップ先は登録用 QR と同じ来場者ページ URL で、localhost にならない', () => {
+    const { targetUrl, iconUrl } = pushLinkUrls('ev1');
+    expect(targetUrl).toBe(eventVisitorUrl('ev1'));
+    expect(targetUrl).not.toContain('localhost');
+    expect(iconUrl).toBe(`${resolveAppOrigin()}/icon-192x192.png`);
+    expect(iconUrl).not.toContain('localhost');
+  });
+
+  it('NEXT_PUBLIC_APP_URL が localhost でも影響を受けない', () => {
+    const original = process.env.NEXT_PUBLIC_APP_URL;
+    process.env.NEXT_PUBLIC_APP_URL = 'http://localhost:3000';
+    try {
+      const { targetUrl, iconUrl } = pushLinkUrls('ev1');
+      expect(targetUrl).toBe(eventVisitorUrl('ev1'));
+      expect(targetUrl).not.toContain('localhost');
+      expect(iconUrl).not.toContain('localhost');
+    } finally {
+      if (original === undefined) delete process.env.NEXT_PUBLIC_APP_URL;
+      else process.env.NEXT_PUBLIC_APP_URL = original;
+    }
+  });
+
+  it('eventId のエンコードも QR の飛び先と一致する', () => {
+    expect(pushLinkUrls('a/b c').targetUrl).toBe(eventVisitorUrl('a/b c'));
   });
 });
