@@ -16,6 +16,8 @@ const mocks = vi.hoisted(() => ({
   getMemberChatThread: vi.fn(),
   listMemberChatThreadsForMember: vi.fn(),
   getMemberFriendship: vi.fn(),
+  isMemberPairBlocked: vi.fn(),
+  listBlockedOtherMemberIds: vi.fn(),
   buildMemberChatThreadView: vi.fn(),
 }));
 
@@ -33,12 +35,14 @@ vi.mock('@/lib/member-chat-store', () => ({
 }));
 vi.mock('@/lib/member-friend-store', () => ({
   getMemberFriendship: mocks.getMemberFriendship,
+  isMemberPairBlocked: mocks.isMemberPairBlocked,
+  listBlockedOtherMemberIds: mocks.listBlockedOtherMemberIds,
 }));
 vi.mock('@/lib/member-chat-view', () => ({
   buildMemberChatThreadView: mocks.buildMemberChatThreadView,
 }));
 
-import { POST } from './route';
+import { GET, POST } from './route';
 
 function postRequest() {
   return new Request('http://localhost/api/member-chat/threads', {
@@ -71,6 +75,9 @@ beforeEach(() => {
   mocks.findSharedEventIds.mockResolvedValue(['event-1']);
   mocks.getMemberChatThread.mockResolvedValue(null);
   mocks.getMemberFriendship.mockResolvedValue(null);
+  mocks.isMemberPairBlocked.mockResolvedValue(false);
+  mocks.listBlockedOtherMemberIds.mockResolvedValue(new Set());
+  mocks.listMemberChatThreadsForMember.mockResolvedValue([]);
   mocks.findOrCreateMemberChatThread.mockResolvedValue(thread());
   mocks.buildMemberChatThreadView.mockResolvedValue({
     id: `${A}__${B}`,
@@ -111,5 +118,27 @@ describe('POST /api/member-chat/threads', () => {
     const response = await POST(postRequest());
     expect(response.status).toBe(403);
     expect(mocks.findOrCreateMemberChatThread).not.toHaveBeenCalled();
+  });
+
+  it('ブロック関係では既存スレッドも開けない（存在を隠す）', async () => {
+    mocks.isMemberPairBlocked.mockResolvedValue(true);
+    mocks.getMemberChatThread.mockResolvedValue(thread());
+    mocks.getMemberFriendship.mockResolvedValue({ status: 'accepted' });
+    const response = await POST(postRequest());
+    expect(response.status).toBe(404);
+    expect(mocks.findOrCreateMemberChatThread).not.toHaveBeenCalled();
+  });
+});
+
+describe('GET /api/member-chat/threads', () => {
+  it('ブロック相手とのスレッドは一覧に出さない', async () => {
+    mocks.listMemberChatThreadsForMember.mockResolvedValue([thread()]);
+    mocks.listBlockedOtherMemberIds.mockResolvedValue(new Set([B]));
+    const response = await GET(
+      new Request('http://localhost/api/member-chat/threads'),
+    );
+    expect(response.status).toBe(200);
+    const data = await response.json();
+    expect(data.threads).toEqual([]);
   });
 });

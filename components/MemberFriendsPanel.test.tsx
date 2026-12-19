@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 // components/MemberFriendsPanel.test.tsx
-// 友達欄: QR 表示、申請の承諾、左スワイプで削除ボタン。
+// 友達追加画面の友達欄: 自分の QR、画面内読み取り、申請の承諾・辞退、
+// 左スワイプで削除ボタン。
 import { describe, expect, it, vi } from 'vitest';
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   MemberFriendsPanel,
+  type MemberBlockedViewItem,
   type MemberFriendViewItem,
 } from './MemberFriendsPanel';
 
@@ -15,6 +17,18 @@ import {
 vi.mock('qrcode.react', () => ({
   QRCodeSVG: ({ value }: { value: string }) => (
     <span data-qr-value={value} />
+  ),
+}));
+
+vi.mock('@/components/MemberFriendQrScanner', () => ({
+  MemberFriendQrScanner: ({
+    onCode,
+  }: {
+    onCode: (code: string) => void;
+  }) => (
+    <button type="button" onClick={() => onCode('scanned-code')}>
+      画面内QR読み取り
+    </button>
   ),
 }));
 
@@ -36,6 +50,12 @@ const request: MemberFriendViewItem = {
   threadId: null,
   updatedAt: '',
 };
+const blocked: MemberBlockedViewItem = {
+  otherMemberId: 'd'.repeat(64),
+  otherName: 'Dさん',
+  otherIconUrl: null,
+  updatedAt: '',
+};
 
 function render() {
   const container = document.createElement('div');
@@ -45,6 +65,8 @@ function render() {
     onToggleAcceptRequests: vi.fn(),
     onRespondRequest: vi.fn(),
     onDeleteFriend: vi.fn(),
+    onUnblockMember: vi.fn(),
+    onScanFriendCode: vi.fn(),
   };
   act(() => {
     root.render(
@@ -57,13 +79,13 @@ function render() {
         friends={[friend]}
         friendRequests={[request]}
         outgoingFriendRequests={[]}
-        threadPreviews={{}}
+        blockedMembers={[blocked]}
         busy={false}
         {...callbacks}
       />,
     );
   });
-  return { container, callbacks };
+  return { container, root, callbacks };
 }
 
 function buttonByText(container: HTMLElement, text: string) {
@@ -75,29 +97,66 @@ function buttonByText(container: HTMLElement, text: string) {
 }
 
 describe('MemberFriendsPanel', () => {
-  it('友達追加ボタンで自分の QR を出す', () => {
-    const { container } = render();
-    expect(container.querySelector('[data-qr-value]')).toBeNull();
-    act(() => buttonByText(container, '友達追加').click());
+  it('友達追加画面では自分の QR と画面内読み取りを最初から出す', () => {
+    const { container, root, callbacks } = render();
     expect(
       container.querySelector('[data-qr-value]')?.getAttribute('data-qr-value'),
     ).toContain('/e/event-1/chat/friend?code=code-12345678901234567890');
+    act(() => buttonByText(container, '画面内QR読み取り').click());
+    expect(callbacks.onScanFriendCode).toHaveBeenCalledWith('scanned-code');
+    act(() => root.unmount());
   });
 
-  it('届いた申請を承諾できる', () => {
-    const { container, callbacks } = render();
+  it('届いた申請を承諾・辞退できる', () => {
+    const { container, root, callbacks } = render();
     act(() => buttonByText(container, '承諾').click());
     expect(callbacks.onRespondRequest).toHaveBeenCalledWith(
       request.otherMemberId,
       true,
+      false,
     );
+    act(() => buttonByText(container, '辞退').click());
+    expect(callbacks.onRespondRequest).toHaveBeenCalledWith(
+      request.otherMemberId,
+      false,
+      false,
+    );
+    act(() => root.unmount());
+  });
+
+  it('「この人をブロックする」にチェックして辞退するとブロック付きで送る', () => {
+    const { container, root, callbacks } = render();
+    const checkbox = [
+      ...container.querySelectorAll('input[type="checkbox"]'),
+    ].find((candidate) =>
+      candidate.closest('label')?.textContent?.includes('この人をブロックする'),
+    ) as HTMLInputElement;
+    act(() => checkbox.click());
+    act(() => buttonByText(container, '辞退').click());
+    expect(callbacks.onRespondRequest).toHaveBeenCalledWith(
+      request.otherMemberId,
+      false,
+      true,
+    );
+    act(() => root.unmount());
+  });
+
+  it('ブロック一覧から解除できる', () => {
+    const { container, root, callbacks } = render();
+    expect(container.textContent).toContain('ブロック一覧');
+    expect(container.textContent).toContain('Dさん');
+    act(() => buttonByText(container, '解除').click());
+    expect(callbacks.onUnblockMember).toHaveBeenCalledWith(
+      blocked.otherMemberId,
+    );
+    act(() => root.unmount());
   });
 
   it('友達行を左スワイプすると削除ボタンが出て削除できる', () => {
-    const { container, callbacks } = render();
+    const { container, root, callbacks } = render();
     const row = container.querySelector(
-      'a[href="/e/event-1/chat/member/thread-1"]',
-    ) as HTMLAnchorElement;
+      '[data-testid="member-friend-row"]',
+    ) as HTMLDivElement;
     const touchStart = new Event('pointerdown', { bubbles: true });
     Object.defineProperty(touchStart, 'clientX', { value: 200 });
     const touchEnd = new Event('pointerup', { bubbles: true });
@@ -111,5 +170,6 @@ describe('MemberFriendsPanel', () => {
     expect(callbacks.onDeleteFriend).toHaveBeenCalledWith(
       friend.otherMemberId,
     );
+    act(() => root.unmount());
   });
 });

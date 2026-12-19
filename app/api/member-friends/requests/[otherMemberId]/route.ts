@@ -14,6 +14,7 @@ import {
   buildMemberFriendSnapshot,
   respondMemberFriendRequest,
 } from '@/lib/member-friend-store';
+import { buildMemberFriendBlockView } from '@/lib/member-friend-view';
 
 export const dynamic = 'force-dynamic';
 
@@ -43,6 +44,8 @@ export async function POST(
     myMemberId: auth.memberId,
     otherMemberId,
     accept: body.action === 'accept',
+    // 辞退のときだけ「この人をブロックする」を受け付ける
+    block: body.action === 'decline' && body.block === true,
     snapshot,
   });
   if (!result.ok) {
@@ -54,6 +57,9 @@ export async function POST(
   return NextResponse.json({
     friend: result.friendship
       ? await friendViewResponse(result.friendship, auth.memberId)
+      : null,
+    blocked: result.block
+      ? await buildMemberFriendBlockView(result.block, auth.memberId)
       : null,
   });
 }

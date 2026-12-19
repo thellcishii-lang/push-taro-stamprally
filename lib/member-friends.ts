@@ -11,11 +11,16 @@
 //   （再びつながれば同じ会話に戻れる）。
 import { parseChatImageUrl } from './event-chat';
 import { isChatIdentityKey, memberPairThreadId } from './member-chat';
+import { isMemberFriendCode } from './member-friend-code';
+
+export { isMemberFriendCode };
 
 /** 友達関係（トップレベル。pairKey がドキュメント ID）。 */
 export const MEMBER_FRIENDSHIPS_COLLECTION = 'memberFriendships';
 /** 友達申請の受付設定と QR コード（トップレベル。memberId が ID）。 */
 export const MEMBER_FRIEND_SETTINGS_COLLECTION = 'memberFriendSettings';
+/** ブロック関係（トップレベル。pairKey がドキュメント ID）。 */
+export const MEMBER_FRIEND_BLOCKS_COLLECTION = 'memberFriendBlocks';
 
 export type MemberFriendshipStatus = 'pending' | 'accepted';
 export type MemberFriendshipSource = 'qr' | 'request';
@@ -34,6 +39,25 @@ export interface MemberFriendship {
   createdAt: string;
   updatedAt: string;
   acceptedAt: string;
+}
+
+/**
+ * ブロック関係。blockedBy に入っている本人が相手をブロックしている。
+ * どちらか一方でもブロックしていれば、ペアは互いに見えなくなる
+ * （オープンチャット・1対1・ポータルホームのいずれでも相手が出てこない）。
+ * 全員が解除したらドキュメント自体を消す。
+ */
+export interface MemberFriendBlock {
+  id: string;
+  memberIds: [string, string];
+  /** ブロックしている本人（memberIds の部分集合・1人以上）。 */
+  blockedBy: string[];
+  /** 表示名の控え（memberId → 名前）。ブロック一覧の表示用。 */
+  names: Record<string, string>;
+  /** アイコンの控え（memberId → URL）。ブロック一覧の表示用。 */
+  iconUrls: Record<string, string>;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface MemberFriendSettings {
@@ -125,6 +149,73 @@ export function parseMemberFriendship(
   };
 }
 
+/** ブロック関係の決定的な ID（友達関係と同じ pairKey）。 */
+export function memberFriendBlockId(
+  memberIdA: string,
+  memberIdB: string,
+): string {
+  return memberPairThreadId(memberIdA, memberIdB);
+}
+
+/** Firestore のデータを MemberFriendBlock に寄せる。壊れていたら null。 */
+export function parseMemberFriendBlock(
+  id: string,
+  data: Record<string, unknown> | null | undefined,
+): MemberFriendBlock | null {
+  const record = asRecord(data);
+  if (!record || !Array.isArray(record.memberIds)) return null;
+  const memberIds = record.memberIds.filter(isChatIdentityKey);
+  if (memberIds.length !== 2 || memberIds[0] === memberIds[1]) return null;
+  const sorted = [...memberIds].sort() as [string, string];
+  if (id !== memberFriendBlockId(sorted[0], sorted[1])) return null;
+  if (!Array.isArray(record.blockedBy)) return null;
+  const blockedBy = [
+    ...new Set(
+      record.blockedBy.filter(
+        (memberId): memberId is string =>
+          isChatIdentityKey(memberId) && sorted.includes(memberId),
+      ),
+    ),
+  ];
+  // 誰もブロックしていないドキュメントは無効（解除で消えているはず）
+  if (blockedBy.length === 0) return null;
+  return {
+    id,
+    memberIds: sorted,
+    blockedBy,
+    names: parseNames(record.names),
+    iconUrls: parseIconUrls(record.iconUrls),
+    createdAt: toIso(record.createdAt),
+    updatedAt: toIso(record.updatedAt),
+  };
+}
+
+/** ブロック関係の相手。自分が当事者でなければ null。 */
+export function otherBlockedMemberId(
+  block: Pick<MemberFriendBlock, 'memberIds'>,
+  myMemberId: string,
+): string | null {
+  if (block.memberIds[0] === myMemberId) return block.memberIds[1];
+  if (block.memberIds[1] === myMemberId) return block.memberIds[0];
+  return null;
+}
+
+/**
+ * 自分とブロック関係にある相手の集合（どちらがブロックしていても入る）。
+ * 共有画面で相手を隠す判定に使う。
+ */
+export function blockedOtherMemberIds(
+  blocks: readonly MemberFriendBlock[],
+  myMemberId: string,
+): Set<string> {
+  const result = new Set<string>();
+  for (const block of blocks) {
+    const other = otherBlockedMemberId(block, myMemberId);
+    if (other) result.add(other);
+  }
+  return result;
+}
+
 /** Firestore のデータを設定に寄せる。申請受付の既定はオフ。 */
 export function parseMemberFriendSettings(
   memberId: string,
@@ -140,13 +231,6 @@ export function parseMemberFriendSettings(
         ? record.friendCode
         : '',
   };
-}
-
-/** QR コードとして受け付ける形か。 */
-export function isMemberFriendCode(value: unknown): value is string {
-  return (
-    typeof value === 'string' && /^[A-Za-z0-9_-]{24,128}$/.test(value)
-  );
 }
 
 /** 関係の相手。自分が当事者でなければ null。 */

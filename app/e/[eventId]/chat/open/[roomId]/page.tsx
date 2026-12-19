@@ -435,7 +435,7 @@ export default function OpenChatRoomPage() {
             )}
             {selectedMessage.friendState === 'pending-incoming' && (
               <a
-                href={`/e/${eventId}/chat`}
+                href={`/e/${eventId}/chat/friend-add`}
                 style={{ color: '#7dd3c8', fontSize: 13, fontWeight: 800, flexShrink: 0 }}
               >
                 {uiText(locale, 'friendRequests')}

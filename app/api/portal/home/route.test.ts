@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   listMemberChatThreadsForMember: vi.fn(),
   buildMemberChatThreadView: vi.fn(),
   listPortalChatThreadsForMember: vi.fn(),
+  listBlockedOtherMemberIds: vi.fn(),
 }));
 
 vi.mock('@/lib/portal', () => ({
@@ -33,6 +34,10 @@ vi.mock('@/lib/member-chat-view', () => ({
 
 vi.mock('@/lib/portal-chat-archive', () => ({
   listPortalChatThreadsForMember: mocks.listPortalChatThreadsForMember,
+}));
+
+vi.mock('@/lib/member-friend-store', () => ({
+  listBlockedOtherMemberIds: mocks.listBlockedOtherMemberIds,
 }));
 
 import { POST } from './route';
@@ -78,8 +83,10 @@ beforeEach(() => {
   mocks.listMemberChatThreadsForMember.mockResolvedValue([
     { id: 'member-1' },
   ]);
+  mocks.listBlockedOtherMemberIds.mockResolvedValue(new Set());
   mocks.buildMemberChatThreadView.mockResolvedValue({
     id: 'member-1',
+    otherMemberId: 'b'.repeat(64),
     otherName: '友達',
     lastMessageText: 'またね',
     lastMessageAt: '2027-01-04T10:00:00.000Z',
@@ -128,6 +135,22 @@ describe('POST /api/portal/home', () => {
         href: '/portal/chat/archived-1',
       }),
     ]);
+  });
+
+  it('ブロック関係の相手との参加者同士スレッドはポータルホームに出さない', async () => {
+    mocks.listBlockedOtherMemberIds.mockResolvedValue(
+      new Set(['b'.repeat(64)]),
+    );
+
+    const response = await POST(request());
+
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(
+      body.chat.threads.map((thread: { id: string }) => thread.id),
+    ).toEqual(['live-1', 'archived-1']);
+    // 未読合計にも数えない（2 + 4）
+    expect(body.chat.totalUnread).toBe(6);
   });
 
   it('requires portal authentication', async () => {
