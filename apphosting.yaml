@@ -78,20 +78,12 @@ env:
     secret: PORTAL_LINK_SECRET
     availability:
       - RUNTIME
-  # Stripe Connect（プラットフォーム側）。未設定の環境では Connect 機能は
-  # 静かに無効になる（従来の主催者自身のキー経路だけが動く）。
-  - variable: STRIPE_CONNECT_SECRET_KEY
-    secret: STRIPE_CONNECT_SECRET_KEY
-    availability:
-      - RUNTIME
-  - variable: STRIPE_CONNECT_WEBHOOK_SECRET
-    secret: STRIPE_CONNECT_WEBHOOK_SECRET
-    availability:
-      - RUNTIME
-  - variable: STRIPE_CONNECT_THIN_WEBHOOK_SECRET
-    secret: STRIPE_CONNECT_THIN_WEBHOOK_SECRET
-    availability:
-      - RUNTIME
+  # Stripe Connect（プラットフォーム側）。Secret Manager にシークレットが
+  # 未作成のため、secret 参照は置かない（存在しないシークレットを参照すると
+  # App Hosting のロールアウトが失敗する）。Stripe 接続時にシークレットを
+  # 作成して STRIPE_CONNECT_SECRET_KEY / STRIPE_CONNECT_WEBHOOK_SECRET /
+  # STRIPE_CONNECT_THIN_WEBHOOK_SECRET の secret 参照を追加する。未設定の
+  # 環境では Connect 機能は静かに無効になる（従来の主催者自身のキー経路だけが動く）。
   # 運営の取り分（%・任意）。未設定は 0（取り分なし）。
   - variable: STRIPE_CONNECT_APPLICATION_FEE_PERCENT
     value: '0'
