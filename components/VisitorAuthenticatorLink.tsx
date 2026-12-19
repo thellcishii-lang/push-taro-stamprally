@@ -445,6 +445,25 @@ export function VisitorAuthenticatorLink({ locale, mode, accent = DEFAULT_ACCENT
                     </p>
                     {setup ? (
                       <>
+                        {/* 同じスマホ用: otpauth ディープリンクで Authenticator を開く
+                            （自分の画面のQRは自分のスマホでは読めないため） */}
+                        <a
+                          href={setup.otpauthUri}
+                          style={{
+                            ...primaryButtonStyle,
+                            backgroundColor: accent,
+                            display: 'block',
+                            textAlign: 'center',
+                            textDecoration: 'none',
+                            boxSizing: 'border-box',
+                            marginBottom: 8,
+                          }}
+                        >
+                          {t('authOpenAppButton')}
+                        </a>
+                        <p style={{ textAlign: 'center', fontSize: 11, color: '#94a3b8', margin: '0 0 12px' }}>
+                          {t('authOpenAppBody')}
+                        </p>
                         <div style={{ backgroundColor: '#faf6f0', padding: 16, borderRadius: 16, textAlign: 'center', marginBottom: 12 }}>
                           <QRCodeSVG value={setup.otpauthUri} size={176} />
                         </div>

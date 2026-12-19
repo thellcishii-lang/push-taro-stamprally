@@ -1880,10 +1880,22 @@ export const UI_TEXT = {
     ko: '닫기',
   },
   authLinkIntro: {
-    ja: 'Google Authenticator を開いて登録してください。別の端末でこの画面を見ている方はQRコードを読み取り、同じスマホの方は下のセットアップキーを入力します。',
-    en: 'Open Google Authenticator to register. If you are viewing this screen on another device, scan the QR code; on the same phone, enter the setup key below.',
-    zh: '请打开 Google Authenticator 进行注册。如果您在另一台设备上查看此页面，请扫描二维码；如果是同一部手机，请输入下方的设置密钥。',
-    ko: 'Google Authenticator를 열어 등록하세요. 다른 단말로 이 화면을 보고 있다면 QR 코드를 스캔하고, 같은 휴대폰이라면 아래 설정 키를 입력하세요.',
+    ja: '同じスマホの方は「Authenticatorアプリで開く」を押してください。アプリに登録されたら、この画面に戻って6桁のコードを入力します。別の端末でこの画面を見ている方はQRコードを読み取ってください。',
+    en: 'On this phone, tap "Open in Authenticator app". Once it is added there, come back to this screen and enter the 6-digit code. If you are viewing this screen on another device, scan the QR code instead.',
+    zh: '同一部手机请点击"在 Authenticator 应用中打开"。添加后返回此页面，输入6位代码。如果您在另一台设备上查看此页面，请扫描二维码。',
+    ko: '같은 휴대폰인 경우 "Authenticator 앱에서 열기"를 눌러 주세요. 앱에 등록되면 이 화면으로 돌아와 6자리 코드를 입력하세요. 다른 단말로 이 화면을 보고 있다면 QR 코드를 스캔하세요.',
+  },
+  authOpenAppButton: {
+    ja: 'Authenticatorアプリで開く',
+    en: 'Open in Authenticator app',
+    zh: '在 Authenticator 应用中打开',
+    ko: 'Authenticator 앱에서 열기',
+  },
+  authOpenAppBody: {
+    ja: 'アプリが開かない場合は、下のセットアップキーで登録してください。',
+    en: 'If the app does not open, register with the setup key below.',
+    zh: '如果应用没有打开，请用下方的设置密钥注册。',
+    ko: '앱이 열리지 않으면 아래 설정 키로 등록해 주세요.',
   },
   authRecoveryIdCaption: {
     ja: '復旧ID（認証アプリの中にも表示されます）',
