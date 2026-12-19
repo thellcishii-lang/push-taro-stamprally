@@ -4,6 +4,14 @@
  *
  * 参照元: components/VisitorAuthenticatorLink.tsx
  * 本人確認は端末認証の ID トークン（uid）で判定する。本家と同じ方式。
+ *
+ * この製品自身の連携に加え、共通ポータル（push-taro.com）で連携済みかも
+ * 返す（portalCovered / portalRecoveryId）。ポータルで1回連携すれば
+ * 全製品が自動で対象になるため、画面は「連携済み（ポータル）」表示に
+ * 切り替えて、この製品での連携手順を出さない。ポータルの確認に失敗した
+ * 場合は portalCovered: false に倒し、従来表示のままにする。
+ * portalSessionUrl は「ポータルで連携する」リンクの飛び先
+ * （lib/portal-link はサーバー専用のため URL はここで組み立てる）。
  */
 import { NextResponse } from 'next/server';
 import { enforceRateLimit } from '@/lib/rate-limit';
@@ -12,6 +20,8 @@ import {
   formatRecoveryId,
   getVerifiedIdentity,
 } from '@/lib/authenticator';
+import { fetchPortalCoverage } from '@/lib/portal-authenticator-client';
+import { buildUnifiedPortalSessionUrl } from '@/lib/portal-link';
 
 export const dynamic = 'force-dynamic';
 
@@ -31,9 +41,14 @@ export async function POST(request: Request) {
     }
 
     const link = await findActiveLinkByUid(identity.uid);
+    const coverage = await fetchPortalCoverage(identity.memberId).catch(() => null);
+    const portalCovered = coverage?.authenticatorLinked === true;
     return NextResponse.json({
       linked: !!link,
       recoveryId: link ? formatRecoveryId(link.recoveryId) : null,
+      portalCovered,
+      portalRecoveryId: portalCovered ? coverage.recoveryId : null,
+      portalSessionUrl: buildUnifiedPortalSessionUrl(identity.memberId),
     });
   } catch (error: any) {
     console.error('[authenticator-status] エラー:', error);
