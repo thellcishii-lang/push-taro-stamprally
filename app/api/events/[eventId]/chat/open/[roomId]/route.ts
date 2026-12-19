@@ -30,6 +30,7 @@ import { memberPairThreadId } from '@/lib/member-chat';
 import {
   getMemberFriendAcceptRequestsMap,
   getMemberFriendStates,
+  listBlockedOtherMemberIds,
 } from '@/lib/member-friend-store';
 
 export const dynamic = 'force-dynamic';
@@ -81,7 +82,15 @@ export async function GET(
     'memberId' in deviceAuth ? deviceAuth.memberId : eventMemberId;
   const exhibitor =
     roomId === SITE_OPEN_ROOM_ID ? null : await getExhibitor(eventId, roomId);
-  const messages = await listOpenChatMessages(eventId, roomId);
+  const allMessages = await listOpenChatMessages(eventId, roomId);
+  // ブロック関係の相手の発言は出さない（どちらがブロックしていても
+  // 互いに見えない）。申請の操作も発言ごと消える。
+  const blockedOthers = viewerMemberId
+    ? await listBlockedOtherMemberIds(viewerMemberId)
+    : new Set<string>();
+  const messages = allMessages.filter(
+    (message) => !blockedOthers.has(message.memberId),
+  );
   // 全体チャットでは、発言者を押して友達申請できる。投稿者 memberId は
   // 出さず、自分から見た関係状態だけを付ける。
   const friendStates =

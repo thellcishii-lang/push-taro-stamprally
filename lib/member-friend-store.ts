@@ -19,12 +19,17 @@ import {
 } from './member-chat-store';
 import {
   MEMBER_FRIENDSHIPS_COLLECTION,
+  MEMBER_FRIEND_BLOCKS_COLLECTION,
   MEMBER_FRIEND_SETTINGS_COLLECTION,
+  blockedOtherMemberIds,
   isMemberFriendCode,
+  memberFriendBlockId,
   memberFriendState,
   memberFriendshipId,
+  parseMemberFriendBlock,
   parseMemberFriendSettings,
   parseMemberFriendship,
+  type MemberFriendBlock,
   type MemberFriendSettings,
   type MemberFriendState,
   type MemberFriendship,
@@ -37,11 +42,20 @@ export interface MemberFriendSnapshot {
 
 export type RequestFriendResult =
   | { ok: true; friendship: MemberFriendship; accepted: boolean }
-  | { ok: false; reason: 'requests-off' | 'self' };
+  | { ok: false; reason: 'requests-off' | 'self' | 'blocked' };
 
 export type RespondFriendRequestResult =
-  | { ok: true; friendship: MemberFriendship | null }
+  | {
+      ok: true;
+      friendship: MemberFriendship | null;
+      /** 辞退と同時にブロックしたとき、そのブロック関係。 */
+      block: MemberFriendBlock | null;
+    }
   | { ok: false; reason: 'not-found' };
+
+export type ConnectFriendByQrResult =
+  | { ok: true; friendship: MemberFriendship }
+  | { ok: false; reason: 'blocked' };
 
 function friendshipsRef() {
   return db.collection(MEMBER_FRIENDSHIPS_COLLECTION);
@@ -53,6 +67,14 @@ function friendshipRef(memberIdA: string, memberIdB: string) {
 
 function settingsRef(memberId: string) {
   return db.collection(MEMBER_FRIEND_SETTINGS_COLLECTION).doc(memberId);
+}
+
+function blocksRef() {
+  return db.collection(MEMBER_FRIEND_BLOCKS_COLLECTION);
+}
+
+function blockRef(memberIdA: string, memberIdB: string) {
+  return blocksRef().doc(memberFriendBlockId(memberIdA, memberIdB));
 }
 
 function mergeSnapshot(
@@ -192,6 +214,159 @@ export async function listMemberFriendships(
     );
 }
 
+/** ペアのブロック関係（無ければ null）。 */
+export async function getMemberFriendBlock(
+  memberIdA: string,
+  memberIdB: string,
+): Promise<MemberFriendBlock | null> {
+  const ref = blockRef(memberIdA, memberIdB);
+  const snap = await ref.get();
+  return snap.exists ? parseMemberFriendBlock(snap.id, snap.data()) : null;
+}
+
+/** 自分が当事者のブロック関係（相手がブロックしている分も含む）。 */
+export async function listMemberFriendBlocks(
+  memberId: string,
+): Promise<MemberFriendBlock[]> {
+  const snap = await blocksRef()
+    .where('memberIds', 'array-contains', memberId)
+    .limit(300)
+    .get();
+  return snap.docs
+    .map((doc) => parseMemberFriendBlock(doc.id, doc.data()))
+    .filter((b): b is MemberFriendBlock => b !== null)
+    .sort(
+      (a, b) =>
+        b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id),
+    );
+}
+
+/** 自分とブロック関係にある相手の集合（共有画面で隠す判定用）。 */
+export async function listBlockedOtherMemberIds(
+  memberId: string,
+): Promise<Set<string>> {
+  return blockedOtherMemberIds(await listMemberFriendBlocks(memberId), memberId);
+}
+
+/** ペアがブロック関係か（どちらがブロックしていても true）。 */
+export async function isMemberPairBlocked(
+  memberIdA: string,
+  memberIdB: string,
+): Promise<boolean> {
+  return (await getMemberFriendBlock(memberIdA, memberIdB)) !== null;
+}
+
+/**
+ * ペアの1対1スレッドを両者から隠す（履歴は残す）。
+ * 友達削除とブロックで共通。
+ */
+async function hideMemberPairThread(
+  memberIdA: string,
+  memberIdB: string,
+): Promise<void> {
+  const threadId = memberPairThreadId(memberIdA, memberIdB);
+  const threadRef = db.collection(MEMBER_CHAT_THREADS_COLLECTION).doc(threadId);
+  const threadSnap = await threadRef.get();
+  if (!threadSnap.exists) return;
+  await threadRef.update({
+    hiddenForMemberIds: [...[memberIdA, memberIdB]].sort(),
+    unreadByMember: {},
+    updatedAt: FieldValue.serverTimestamp(),
+  });
+}
+
+/**
+ * 相手をブロックする。友達関係があれば消し、会話も両者から隠す。
+ * すでに相手が自分をブロックしていても、自分の分が加わる。
+ */
+export async function blockMemberFriend(input: {
+  myMemberId: string;
+  otherMemberId: string;
+  snapshot: MemberFriendSnapshot;
+}): Promise<MemberFriendBlock> {
+  const ref = blockRef(input.myMemberId, input.otherMemberId);
+  const friendship = friendshipRef(input.myMemberId, input.otherMemberId);
+  await db.runTransaction(async (tx) => {
+    const [blockSnap, friendshipSnap] = await Promise.all([
+      tx.get(ref),
+      tx.get(friendship),
+    ]);
+    const currentBlock = blockSnap.exists
+      ? parseMemberFriendBlock(blockSnap.id, blockSnap.data())
+      : null;
+    const currentFriendship = friendshipSnap.exists
+      ? parseMemberFriendship(friendshipSnap.id, friendshipSnap.data())
+      : null;
+    const snapshot = mergeSnapshot(
+      mergeSnapshot(
+        {
+          names: currentBlock?.names ?? {},
+          iconUrls: currentBlock?.iconUrls ?? {},
+        },
+        snapshotOf(currentFriendship),
+      ),
+      input.snapshot,
+    );
+    const blockedBy = [
+      ...new Set([...(currentBlock?.blockedBy ?? []), input.myMemberId]),
+    ];
+    tx.set(
+      ref,
+      {
+        memberIds: [...[input.myMemberId, input.otherMemberId]].sort(),
+        blockedBy,
+        names: snapshot.names,
+        iconUrls: snapshot.iconUrls,
+        updatedAt: FieldValue.serverTimestamp(),
+        ...(blockSnap.exists
+          ? {}
+          : { createdAt: FieldValue.serverTimestamp() }),
+      },
+      { merge: true },
+    );
+    if (friendshipSnap.exists) tx.delete(friendship);
+  });
+  await hideMemberPairThread(input.myMemberId, input.otherMemberId);
+  const block = await getMemberFriendBlock(
+    input.myMemberId,
+    input.otherMemberId,
+  );
+  if (!block) throw new Error('ブロックに失敗しました');
+  return block;
+}
+
+/**
+ * 自分のブロックを解除する。相手もブロックしていれば関係は残る
+ * （自分の分だけ外れる）。自分がブロックしていなければ false。
+ */
+export async function unblockMemberFriend(
+  myMemberId: string,
+  otherMemberId: string,
+): Promise<boolean> {
+  const ref = blockRef(myMemberId, otherMemberId);
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const current = snap.exists
+      ? parseMemberFriendBlock(snap.id, snap.data())
+      : null;
+    if (!current || !current.blockedBy.includes(myMemberId)) return false;
+    const remaining = current.blockedBy.filter((id) => id !== myMemberId);
+    if (remaining.length === 0) {
+      tx.delete(ref);
+    } else {
+      tx.set(
+        ref,
+        {
+          blockedBy: remaining,
+          updatedAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true },
+      );
+    }
+    return true;
+  });
+}
+
 /** 複数の相手との関係状態（全体チャットの表示用）。 */
 export async function getMemberFriendStates(
   memberId: string,
@@ -200,14 +375,18 @@ export async function getMemberFriendStates(
   const unique = new Set(
     otherMemberIds.filter((id) => id && id !== memberId),
   );
-  const friendships = await listMemberFriendships(memberId);
+  const [friendships, blockedOthers] = await Promise.all([
+    listMemberFriendships(memberId),
+    listBlockedOtherMemberIds(memberId),
+  ]);
   const result = new Map<string, MemberFriendState>();
   for (const friendship of friendships) {
     const other =
       friendship.memberIds[0] === memberId
         ? friendship.memberIds[1]
         : friendship.memberIds[0];
-    if (unique.has(other)) {
+    // ブロック関係の相手は状態自体を出さない（発言も隠れる）
+    if (unique.has(other) && !blockedOthers.has(other)) {
       result.set(other, memberFriendState(friendship, memberId));
     }
   }
@@ -257,9 +436,19 @@ export async function connectMemberFriendByQr(input: {
   myMemberId: string;
   otherMemberId: string;
   snapshot: MemberFriendSnapshot;
-}): Promise<MemberFriendship> {
+}): Promise<ConnectFriendByQrResult> {
   const ref = friendshipRef(input.myMemberId, input.otherMemberId);
-  await db.runTransaction(async (tx) => {
+  const blocked = await db.runTransaction(async (tx) => {
+    // ブロック関係では QR でもつながれない（ブロックが優先）
+    const blockSnap = await tx.get(
+      blockRef(input.myMemberId, input.otherMemberId),
+    );
+    if (
+      blockSnap.exists &&
+      parseMemberFriendBlock(blockSnap.id, blockSnap.data())
+    ) {
+      return true;
+    }
     const snap = await tx.get(ref);
     const current = snap.exists
       ? parseMemberFriendship(snap.id, snap.data())
@@ -284,14 +473,16 @@ export async function connectMemberFriendByQr(input: {
       },
       { merge: true },
     );
+    return false;
   });
+  if (blocked) return { ok: false, reason: 'blocked' };
   const friendship = await getMemberFriendship(
     input.myMemberId,
     input.otherMemberId,
   );
   if (!friendship) throw new Error('友達接続に失敗しました');
   await ensureMemberFriendThread(friendship);
-  return friendship;
+  return { ok: true, friendship };
 }
 
 /**
@@ -308,10 +499,18 @@ export async function requestMemberFriend(input: {
   }
   const ref = friendshipRef(input.myMemberId, input.otherMemberId);
   const outcome = await db.runTransaction(async (tx) => {
-    const [friendshipSnap, settingsSnap] = await Promise.all([
+    const [friendshipSnap, settingsSnap, blockSnap] = await Promise.all([
       tx.get(ref),
       tx.get(settingsRef(input.otherMemberId)),
+      tx.get(blockRef(input.myMemberId, input.otherMemberId)),
     ]);
+    // ブロック関係では申請自体を受け付けない
+    if (
+      blockSnap.exists &&
+      parseMemberFriendBlock(blockSnap.id, blockSnap.data())
+    ) {
+      return { ok: false as const, reason: 'blocked' as const };
+    }
     const current = friendshipSnap.exists
       ? parseMemberFriendship(friendshipSnap.id, friendshipSnap.data())
       : null;
@@ -368,16 +567,24 @@ export async function requestMemberFriend(input: {
   return { ok: true, friendship, accepted: outcome.accepted };
 }
 
-/** 届いた友達申請への承諾・辞退。自分宛ての申請中だけを扱う。 */
+/**
+ * 届いた友達申請への承諾・辞退。自分宛ての申請中だけを扱う。
+ * 辞退時に block が true なら、申請を消すのと同じ取引で
+ * 相手をブロックする（ブロック一覧に残る控えもここで作る）。
+ */
 export async function respondMemberFriendRequest(input: {
   myMemberId: string;
   otherMemberId: string;
   accept: boolean;
+  block?: boolean;
   snapshot: MemberFriendSnapshot;
 }): Promise<RespondFriendRequestResult> {
   const ref = friendshipRef(input.myMemberId, input.otherMemberId);
   const outcome = await db.runTransaction(async (tx) => {
-    const snap = await tx.get(ref);
+    const [snap, blockSnap] = await Promise.all([
+      tx.get(ref),
+      tx.get(blockRef(input.myMemberId, input.otherMemberId)),
+    ]);
     const current = snap.exists
       ? parseMemberFriendship(snap.id, snap.data())
       : null;
@@ -390,7 +597,41 @@ export async function respondMemberFriendRequest(input: {
     }
     if (!input.accept) {
       tx.delete(ref);
-      return { ok: true as const, declined: true };
+      if (input.block) {
+        const currentBlock = blockSnap.exists
+          ? parseMemberFriendBlock(blockSnap.id, blockSnap.data())
+          : null;
+        const snapshot = mergeSnapshot(
+          mergeSnapshot(
+            {
+              names: currentBlock?.names ?? {},
+              iconUrls: currentBlock?.iconUrls ?? {},
+            },
+            snapshotOf(current),
+          ),
+          input.snapshot,
+        );
+        tx.set(
+          blockRef(input.myMemberId, input.otherMemberId),
+          {
+            memberIds: [...[input.myMemberId, input.otherMemberId]].sort(),
+            blockedBy: [
+              ...new Set([
+                ...(currentBlock?.blockedBy ?? []),
+                input.myMemberId,
+              ]),
+            ],
+            names: snapshot.names,
+            iconUrls: snapshot.iconUrls,
+            updatedAt: FieldValue.serverTimestamp(),
+            ...(blockSnap.exists
+              ? {}
+              : { createdAt: FieldValue.serverTimestamp() }),
+          },
+          { merge: true },
+        );
+      }
+      return { ok: true as const, declined: true, blocked: input.block === true };
     }
     const snapshot = mergeSnapshot(snapshotOf(current), input.snapshot);
     tx.set(
@@ -404,17 +645,26 @@ export async function respondMemberFriendRequest(input: {
       },
       { merge: true },
     );
-    return { ok: true as const, declined: false };
+    return { ok: true as const, declined: false, blocked: false };
   });
   if (!outcome.ok) return outcome;
-  if (outcome.declined) return { ok: true, friendship: null };
+  if (outcome.declined) {
+    if (!outcome.blocked) return { ok: true, friendship: null, block: null };
+    await hideMemberPairThread(input.myMemberId, input.otherMemberId);
+    const block = await getMemberFriendBlock(
+      input.myMemberId,
+      input.otherMemberId,
+    );
+    if (!block) throw new Error('ブロックに失敗しました');
+    return { ok: true, friendship: null, block };
+  }
   const friendship = await getMemberFriendship(
     input.myMemberId,
     input.otherMemberId,
   );
   if (!friendship) throw new Error('友達申請の承諾に失敗しました');
   await ensureMemberFriendThread(friendship);
-  return { ok: true, friendship };
+  return { ok: true, friendship, block: null };
 }
 
 /**
@@ -430,18 +680,7 @@ export async function deleteMemberFriendship(
   if (!snap.exists || !parseMemberFriendship(snap.id, snap.data())) {
     return false;
   }
-  const threadId = memberPairThreadId(myMemberId, otherMemberId);
-  const threadRef = db.collection(MEMBER_CHAT_THREADS_COLLECTION).doc(threadId);
-  const threadSnap = await threadRef.get();
-  const batch = db.batch();
-  batch.delete(ref);
-  if (threadSnap.exists) {
-    batch.update(threadRef, {
-      hiddenForMemberIds: [...[myMemberId, otherMemberId]].sort(),
-      unreadByMember: {},
-      updatedAt: FieldValue.serverTimestamp(),
-    });
-  }
-  await batch.commit();
+  await ref.delete();
+  await hideMemberPairThread(myMemberId, otherMemberId);
   return true;
 }

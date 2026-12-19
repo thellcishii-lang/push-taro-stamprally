@@ -22,7 +22,11 @@ import {
   getMemberChatThread,
   listMemberChatThreadsForMember,
 } from '@/lib/member-chat-store';
-import { getMemberFriendship } from '@/lib/member-friend-store';
+import {
+  getMemberFriendship,
+  isMemberPairBlocked,
+  listBlockedOtherMemberIds,
+} from '@/lib/member-friend-store';
 import { buildMemberChatThreadView } from '@/lib/member-chat-view';
 
 export const dynamic = 'force-dynamic';
@@ -35,14 +39,19 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: '認証が必要です' }, { status: 401 });
   }
 
-  const threads = await listMemberChatThreadsForMember(identity.identityKey);
+  const [threads, blockedOthers] = await Promise.all([
+    listMemberChatThreadsForMember(identity.identityKey),
+    listBlockedOtherMemberIds(identity.identityKey),
+  ]);
   const views = (
     await Promise.all(
       threads.map((thread) =>
         buildMemberChatThreadView(thread, identity.identityKey),
       ),
     )
-  ).filter((view) => view !== null);
+  ).filter(
+    (view) => view !== null && !blockedOthers.has(view.otherMemberId),
+  );
   return NextResponse.json({ identity, threads: views });
 }
 
@@ -75,6 +84,14 @@ export async function POST(request: Request) {
     return NextResponse.json(
       { error: '自分自身とはチャットできません' },
       { status: 400 },
+    );
+  }
+
+  // ブロック関係では会話自体が無い扱い（存在を隠す）
+  if (await isMemberPairBlocked(identity.identityKey, otherMemberId)) {
+    return NextResponse.json(
+      { error: 'スレッドが見つかりません' },
+      { status: 404 },
     );
   }
 

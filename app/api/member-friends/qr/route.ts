@@ -67,12 +67,19 @@ export async function POST(request: Request) {
     eventId: body.eventId,
     names: { [auth.memberId]: friendDisplayName(body.name) },
   });
-  const friendship = await connectMemberFriendByQr({
+  const result = await connectMemberFriendByQr({
     myMemberId: auth.memberId,
     otherMemberId,
     snapshot,
   });
+  if (!result.ok) {
+    // ブロック関係では QR でもつながれない（理由は伏せる）
+    return NextResponse.json(
+      { error: 'QRコードが正しくありません' },
+      { status: 404 },
+    );
+  }
   return NextResponse.json({
-    friend: await friendViewResponse(friendship, auth.memberId),
+    friend: await friendViewResponse(result.friendship, auth.memberId),
   });
 }

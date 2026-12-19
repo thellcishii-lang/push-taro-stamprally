@@ -18,6 +18,7 @@ import {
 } from '@/lib/member-friend-api';
 import {
   buildMemberFriendSnapshot,
+  isMemberPairBlocked,
   requestMemberFriend,
 } from '@/lib/member-friend-store';
 
@@ -65,6 +66,13 @@ export async function POST(request: Request) {
       { status: 400 },
     );
   }
+  // ブロック関係では発言自体が見えない扱い（存在を隠す）
+  if (await isMemberPairBlocked(auth.memberId, message.memberId)) {
+    return NextResponse.json(
+      { error: '発言が見つかりません' },
+      { status: 404 },
+    );
+  }
   const quota = await consumeMemberChatPostQuota(auth.memberId);
   if (!quota.allowed) {
     return NextResponse.json(
@@ -92,6 +100,12 @@ export async function POST(request: Request) {
     snapshot,
   });
   if (!result.ok) {
+    if (result.reason === 'blocked') {
+      return NextResponse.json(
+        { error: '発言が見つかりません' },
+        { status: 404 },
+      );
+    }
     return NextResponse.json(
       {
         error: 'この方は友達申請を受け付けていません',

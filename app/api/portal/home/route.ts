@@ -16,6 +16,7 @@ import { listThreadsForMember } from '@/lib/event-chat-store';
 import { listMemberChatThreadsForMember } from '@/lib/member-chat-store';
 import { buildMemberChatThreadView } from '@/lib/member-chat-view';
 import { listPortalChatThreadsForMember } from '@/lib/portal-chat-archive';
+import { listBlockedOtherMemberIds } from '@/lib/member-friend-store';
 
 interface PortalChatThreadItem {
   id: string;
@@ -53,6 +54,11 @@ export async function POST(request: Request) {
   // では問い合わせスレッドの本人キーが電話番号ハッシュのため、
   // ここには出てこない（ポータル連携自体が端末認証前提）。
   const tileNameByEventId = new Map(tiles.map((tile) => [tile.eventId, tile.name]));
+  // ブロック関係の相手との参加者同士スレッドはポータルホームにも出さない
+  // （取得に失敗したら従来どおり出す）。
+  const blockedOthers = await listBlockedOtherMemberIds(memberId).catch(
+    () => new Set<string>(),
+  );
   const [liveThreads, memberViews, archivedThreads] = await Promise.all([
     Promise.all(
       eventIds.map(async (eventId) => {
@@ -85,7 +91,10 @@ export async function POST(request: Request) {
       )
       .then((views) =>
         views
-          .filter((view) => view !== null)
+          .filter(
+            (view): view is NonNullable<typeof view> =>
+              view !== null && !blockedOthers.has(view.otherMemberId),
+          )
           .map((view) => {
             const eventId = view.sharedEventIds[0] ?? eventIds[0] ?? '';
             return {

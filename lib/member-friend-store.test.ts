@@ -216,16 +216,23 @@ vi.mock('./translate', () => ({
 }));
 
 import {
+  blockMemberFriend,
   connectMemberFriendByQr,
   deleteMemberFriendship,
   ensureMemberFriendSettings,
   findMemberIdByFriendCode,
+  getMemberFriendBlock,
   getMemberFriendSettings,
+  getMemberFriendStates,
   getMemberFriendship,
+  isMemberPairBlocked,
+  listBlockedOtherMemberIds,
+  listMemberFriendBlocks,
   listMemberFriendships,
   requestMemberFriend,
   respondMemberFriendRequest,
   setMemberFriendAcceptRequests,
+  unblockMemberFriend,
 } from './member-friend-store';
 import {
   getMemberChatThread,
@@ -274,12 +281,15 @@ describe('友達申請の受付設定と QR コード', () => {
 
 describe('QR 即接続', () => {
   it('申請受付がオフでも即つながり、1対1スレッドが用意される', async () => {
-    const friendship = await connectMemberFriendByQr({
+    const result = await connectMemberFriendByQr({
       myMemberId: A,
       otherMemberId: B,
       snapshot,
     });
-    expect(friendship).toMatchObject({ status: 'accepted', source: 'qr' });
+    expect(result.ok && result.friendship).toMatchObject({
+      status: 'accepted',
+      source: 'qr',
+    });
     const thread = await getMemberChatThread(memberPairThreadId(A, B));
     expect(thread?.memberIds).toEqual([A, B]);
     await expect(listMemberFriendships(B)).resolves.toHaveLength(1);
@@ -336,8 +346,9 @@ describe('友達申請', () => {
         accept: false,
         snapshot,
       }),
-    ).resolves.toEqual({ ok: true, friendship: null });
+    ).resolves.toEqual({ ok: true, friendship: null, block: null });
     await expect(getMemberFriendship(A, B)).resolves.toBeNull();
+    await expect(getMemberFriendBlock(A, B)).resolves.toBeNull();
   });
 
   it('相手から申請が来ていたら、こちらからの申請でその場でつながる', async () => {
@@ -386,5 +397,86 @@ describe('友達削除', () => {
     await expect(deleteMemberFriendship(C, A)).resolves.toBe(false);
     await expect(listMemberFriendships(A)).resolves.toHaveLength(1);
     await expect(listMemberFriendships(C)).resolves.toEqual([]);
+  });
+});
+
+describe('ブロック', () => {
+  it('辞退と同時にブロックすると申請が消え、両者から互いに隠れる', async () => {
+    await setMemberFriendAcceptRequests(B, true);
+    await requestMemberFriend({ myMemberId: A, otherMemberId: B, snapshot });
+    const result = await respondMemberFriendRequest({
+      myMemberId: B,
+      otherMemberId: A,
+      accept: false,
+      block: true,
+      snapshot,
+    });
+    expect(result.ok && result.friendship).toBeNull();
+    expect(result.ok && result.block).toMatchObject({
+      memberIds: [A, B],
+      blockedBy: [B],
+    });
+    await expect(getMemberFriendship(A, B)).resolves.toBeNull();
+    // どちらから見てもブロック関係（共有画面で隠す判定）
+    await expect(listBlockedOtherMemberIds(A)).resolves.toEqual(new Set([B]));
+    await expect(listBlockedOtherMemberIds(B)).resolves.toEqual(new Set([A]));
+    await expect(isMemberPairBlocked(A, B)).resolves.toBe(true);
+    // 関係状態も出ない
+    await expect(getMemberFriendStates(A, [B])).resolves.toEqual(new Map());
+    // ブロック一覧に出るのはブロックした本人側だけ
+    await expect(listMemberFriendBlocks(B)).resolves.toHaveLength(1);
+  });
+
+  it('ブロック中は申請も QR 接続もできない', async () => {
+    await setMemberFriendAcceptRequests(B, true);
+    await blockMemberFriend({ myMemberId: B, otherMemberId: A, snapshot });
+    await expect(
+      requestMemberFriend({ myMemberId: A, otherMemberId: B, snapshot }),
+    ).resolves.toEqual({ ok: false, reason: 'blocked' });
+    await expect(
+      connectMemberFriendByQr({ myMemberId: A, otherMemberId: B, snapshot }),
+    ).resolves.toEqual({ ok: false, reason: 'blocked' });
+    await expect(
+      connectMemberFriendByQr({ myMemberId: B, otherMemberId: A, snapshot }),
+    ).resolves.toEqual({ ok: false, reason: 'blocked' });
+    expect(fake.count('memberFriendships')).toBe(0);
+  });
+
+  it('解除するとブロックが消え、再び申請できる', async () => {
+    await setMemberFriendAcceptRequests(B, true);
+    await blockMemberFriend({ myMemberId: B, otherMemberId: A, snapshot });
+    // ブロックしていない側は解除できない
+    await expect(unblockMemberFriend(A, B)).resolves.toBe(false);
+    await expect(unblockMemberFriend(B, A)).resolves.toBe(true);
+    await expect(getMemberFriendBlock(A, B)).resolves.toBeNull();
+    await expect(listBlockedOtherMemberIds(A)).resolves.toEqual(new Set());
+    await expect(
+      requestMemberFriend({ myMemberId: A, otherMemberId: B, snapshot }),
+    ).resolves.toMatchObject({ ok: true, accepted: false });
+  });
+
+  it('友達をブロックすると関係と会話が両者から隠れる', async () => {
+    await connectMemberFriendByQr({
+      myMemberId: A,
+      otherMemberId: B,
+      snapshot,
+    });
+    await blockMemberFriend({ myMemberId: A, otherMemberId: B, snapshot });
+    await expect(listMemberFriendships(A)).resolves.toEqual([]);
+    await expect(listMemberFriendships(B)).resolves.toEqual([]);
+    await expect(listMemberChatThreadsForMember(A)).resolves.toEqual([]);
+    await expect(listMemberChatThreadsForMember(B)).resolves.toEqual([]);
+    // 履歴自体は残っている
+    const hidden = await getMemberChatThread(memberPairThreadId(A, B));
+    expect(hidden?.hiddenForMemberIds).toEqual([A, B]);
+  });
+
+  it('両者がブロックしていたら、片方の解除ではまだ隠れたまま', async () => {
+    await blockMemberFriend({ myMemberId: A, otherMemberId: B, snapshot });
+    await blockMemberFriend({ myMemberId: B, otherMemberId: A, snapshot });
+    await expect(unblockMemberFriend(A, B)).resolves.toBe(true);
+    await expect(isMemberPairBlocked(A, B)).resolves.toBe(true);
+    await expect(unblockMemberFriend(B, A)).resolves.toBe(true);
+    await expect(isMemberPairBlocked(A, B)).resolves.toBe(false);
   });
 });

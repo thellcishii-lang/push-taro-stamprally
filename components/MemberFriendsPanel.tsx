@@ -1,16 +1,20 @@
 'use client';
 
 // components/MemberFriendsPanel.tsx
-// 参加者チャットハブの友達欄:
-// - 自分の QR（読み取ってもらうと即つながる）と友達追加ボタン
+// 友達追加画面の友達欄:
+// - 自分の QR（読み取ってもらうと即つながる）
+// - 画面内 QR 読み取り（相手の QR をその場で読んで即つながる）
 // - 友達申請を受けるかどうかのオンオフ（既定オフ）
 // - 届いた友達申請の承諾・辞退
 // - 友達一覧（左スワイプで削除ボタン。消すと相手側からも消える）
+// 会話そのものはトーク一覧の行として出すため、ここでは会話の
+// プレビューや未読数は持たない。
 import { useEffect, useRef, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import type { Locale } from '@/lib/i18n';
 import { uiText } from '@/lib/ui-text';
 import { chatIconOrDefault, isChatIconImageUrl } from '@/lib/chat-hub';
+import { MemberFriendQrScanner } from '@/components/MemberFriendQrScanner';
 
 export interface MemberFriendViewItem {
   otherMemberId: string;
@@ -22,9 +26,11 @@ export interface MemberFriendViewItem {
   updatedAt: string;
 }
 
-export interface MemberFriendThreadPreview {
-  preview: string;
-  unread: number;
+export interface MemberBlockedViewItem {
+  otherMemberId: string;
+  otherName: string;
+  otherIconUrl: string | null;
+  updatedAt: string;
 }
 
 function FriendAvatar({ iconUrl }: { iconUrl: string | null }) {
@@ -73,11 +79,13 @@ export function MemberFriendsPanel({
   friends,
   friendRequests,
   outgoingFriendRequests,
-  threadPreviews,
+  blockedMembers,
   busy,
   onToggleAcceptRequests,
   onRespondRequest,
   onDeleteFriend,
+  onUnblockMember,
+  onScanFriendCode,
 }: {
   locale: Locale;
   eventId: string;
@@ -87,15 +95,24 @@ export function MemberFriendsPanel({
   friends: MemberFriendViewItem[];
   friendRequests: MemberFriendViewItem[];
   outgoingFriendRequests: MemberFriendViewItem[];
-  threadPreviews: Record<string, MemberFriendThreadPreview>;
+  blockedMembers: MemberBlockedViewItem[];
   busy: boolean;
   onToggleAcceptRequests: (acceptRequests: boolean) => void;
-  onRespondRequest: (otherMemberId: string, accept: boolean) => void;
+  onRespondRequest: (
+    otherMemberId: string,
+    accept: boolean,
+    block: boolean,
+  ) => void;
   onDeleteFriend: (otherMemberId: string) => void;
+  onUnblockMember: (otherMemberId: string) => void;
+  onScanFriendCode: (code: string) => void | Promise<void>;
 }) {
-  const [showQr, setShowQr] = useState(false);
   const [origin, setOrigin] = useState('');
   const [openDeleteId, setOpenDeleteId] = useState<string | null>(null);
+  // 辞退と同時にブロックするか（申請ごと）
+  const [blockChecked, setBlockChecked] = useState<Record<string, boolean>>(
+    {},
+  );
   const swipeStartXRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -117,52 +134,25 @@ export function MemberFriendsPanel({
         backgroundColor: '#111111',
       }}
     >
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 10,
-        }}
-      >
-        <h2 style={{ fontSize: 16, fontWeight: 800, margin: 0, flex: 1 }}>
-          {uiText(locale, 'friendTitle')}
-          {friendRequests.length > 0 && (
-            <span
-              style={{
-                marginLeft: 8,
-                backgroundColor: '#dc2626',
-                color: '#fff',
-                fontSize: 12,
-                fontWeight: 800,
-                borderRadius: 999,
-                padding: '2px 8px',
-                verticalAlign: 'middle',
-              }}
-            >
-              {friendRequests.length}
-            </span>
-          )}
-        </h2>
-        {registered && friendCode && (
-          <button
-            type="button"
-            onClick={() => setShowQr((current) => !current)}
+      <h2 style={{ fontSize: 16, fontWeight: 800, margin: 0 }}>
+        {uiText(locale, 'friendTitle')}
+        {friendRequests.length > 0 && (
+          <span
             style={{
-              padding: '8px 14px',
-              fontSize: 13,
+              marginLeft: 8,
+              backgroundColor: '#dc2626',
+              color: '#fff',
+              fontSize: 12,
               fontWeight: 800,
               borderRadius: 999,
-              border: 'none',
-              backgroundColor: '#19b8a6',
-              color: '#ffffff',
-              cursor: 'pointer',
-              flexShrink: 0,
+              padding: '2px 8px',
+              verticalAlign: 'middle',
             }}
           >
-            {uiText(locale, 'friendAdd')}
-          </button>
+            {friendRequests.length}
+          </span>
         )}
-      </div>
+      </h2>
 
       {!registered && (
         <p style={{ fontSize: 13.5, color: '#a3a3a3', margin: '10px 0 8px' }}>
@@ -173,7 +163,7 @@ export function MemberFriendsPanel({
         </p>
       )}
 
-      {registered && showQr && qrUrl && (
+      {registered && qrUrl && (
         <div style={{ textAlign: 'center', padding: '14px 0 8px' }}>
           <div
             style={{
@@ -191,6 +181,24 @@ export function MemberFriendsPanel({
           </p>
         </div>
       )}
+
+      <div
+        style={{
+          borderTop: '1px solid #262626',
+          padding: '12px 0 4px',
+          marginTop: registered && qrUrl ? 8 : 0,
+        }}
+      >
+        <h3 style={{ fontSize: 14, fontWeight: 800, margin: 0 }}>
+          {uiText(locale, 'friendScanTitle')}
+        </h3>
+        <MemberFriendQrScanner
+          locale={locale}
+          eventId={eventId}
+          disabled={busy}
+          onCode={onScanFriendCode}
+        />
+      </div>
 
       {registered && (
         <label
@@ -236,68 +244,97 @@ export function MemberFriendsPanel({
             {uiText(locale, 'friendRequests')}
           </h3>
           {friendRequests.map((request) => (
-            <div
-              key={request.otherMemberId}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 12,
-                padding: '9px 0',
-              }}
-            >
-              <FriendAvatar iconUrl={request.otherIconUrl} />
-              <span
+            <div key={request.otherMemberId} style={{ padding: '9px 0' }}>
+              <div
                 style={{
-                  flex: 1,
-                  minWidth: 0,
-                  fontSize: 15,
-                  fontWeight: 700,
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 12,
                 }}
               >
-                {request.otherName ||
-                  uiText(locale, 'chatMemberNameFallback')}
-              </span>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() =>
-                  onRespondRequest(request.otherMemberId, true)
-                }
+                <FriendAvatar iconUrl={request.otherIconUrl} />
+                <span
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
+                    fontSize: 15,
+                    fontWeight: 700,
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {request.otherName ||
+                    uiText(locale, 'chatMemberNameFallback')}
+                </span>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() =>
+                    onRespondRequest(request.otherMemberId, true, false)
+                  }
+                  style={{
+                    padding: '8px 12px',
+                    fontSize: 13,
+                    fontWeight: 800,
+                    borderRadius: 999,
+                    border: 'none',
+                    backgroundColor: '#19b8a6',
+                    color: '#ffffff',
+                    cursor: 'pointer',
+                  }}
+                >
+                  {uiText(locale, 'friendAccept')}
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() =>
+                    onRespondRequest(
+                      request.otherMemberId,
+                      false,
+                      blockChecked[request.otherMemberId] === true,
+                    )
+                  }
+                  style={{
+                    padding: '8px 12px',
+                    fontSize: 13,
+                    fontWeight: 700,
+                    borderRadius: 999,
+                    border: '1px solid #404040',
+                    backgroundColor: '#171717',
+                    color: '#f5f5f5',
+                    cursor: 'pointer',
+                  }}
+                >
+                  {uiText(locale, 'friendDecline')}
+                </button>
+              </div>
+              <label
                 style={{
-                  padding: '8px 12px',
-                  fontSize: 13,
-                  fontWeight: 800,
-                  borderRadius: 999,
-                  border: 'none',
-                  backgroundColor: '#19b8a6',
-                  color: '#ffffff',
-                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  margin: '6px 0 0 60px',
+                  fontSize: 12.5,
+                  color: '#d4d4d4',
+                  cursor: busy ? 'default' : 'pointer',
                 }}
               >
-                {uiText(locale, 'friendAccept')}
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() =>
-                  onRespondRequest(request.otherMemberId, false)
-                }
-                style={{
-                  padding: '8px 12px',
-                  fontSize: 13,
-                  fontWeight: 700,
-                  borderRadius: 999,
-                  border: '1px solid #404040',
-                  backgroundColor: '#171717',
-                  color: '#f5f5f5',
-                  cursor: 'pointer',
-                }}
-              >
-                {uiText(locale, 'friendDecline')}
-              </button>
+                <input
+                  type="checkbox"
+                  checked={blockChecked[request.otherMemberId] === true}
+                  disabled={busy}
+                  onChange={(event) =>
+                    setBlockChecked((prev) => ({
+                      ...prev,
+                      [request.otherMemberId]: event.target.checked,
+                    }))
+                  }
+                  style={{ width: 18, height: 18, accentColor: '#dc2626' }}
+                />
+                {uiText(locale, 'friendBlockOnDecline')}
+              </label>
             </div>
           ))}
         </div>
@@ -324,8 +361,59 @@ export function MemberFriendsPanel({
         ) : (
           <>
             {friends.map((friend) => {
-              const preview = threadPreviews[friend.otherMemberId];
               const deleteOpen = openDeleteId === friend.otherMemberId;
+              const rowContent = (
+                <>
+                  <FriendAvatar iconUrl={friend.otherIconUrl} />
+                  <span
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      fontSize: 15,
+                      fontWeight: 700,
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {friend.otherName ||
+                      uiText(locale, 'chatMemberNameFallback')}
+                  </span>
+                </>
+              );
+              const rowStyle: React.CSSProperties = {
+                position: 'relative',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 12,
+                padding: '10px 4px',
+                backgroundColor: '#111111',
+                color: '#f5f5f5',
+                textDecoration: 'none',
+                transform: deleteOpen
+                  ? 'translateX(-84px)'
+                  : 'translateX(0)',
+                transition: 'transform 160ms ease',
+                boxSizing: 'border-box',
+              };
+              const handlePointerDown = (
+                event: React.PointerEvent<HTMLElement>,
+              ) => {
+                swipeStartXRef.current = event.clientX;
+              };
+              const handlePointerUp = (
+                event: React.PointerEvent<HTMLElement>,
+              ) => {
+                const startX = swipeStartXRef.current;
+                const endX = event.clientX;
+                swipeStartXRef.current = null;
+                if (startX === null || endX === undefined) return;
+                if (endX - startX < -40) {
+                  setOpenDeleteId(friend.otherMemberId);
+                } else if (endX - startX > 40) {
+                  setOpenDeleteId(null);
+                }
+              };
               return (
                 <div
                   key={friend.otherMemberId}
@@ -357,94 +445,17 @@ export function MemberFriendsPanel({
                   >
                     {uiText(locale, 'friendDelete')}
                   </button>
-                  <a
-                    href={
-                      friend.threadId
-                        ? `/e/${eventId}/chat/member/${friend.threadId}`
-                        : `/e/${eventId}/chat`
-                    }
-                    onClick={(event) => {
-                      if (deleteOpen) {
-                        event.preventDefault();
-                        setOpenDeleteId(null);
-                      }
+                  <div
+                    data-testid="member-friend-row"
+                    onClick={() => {
+                      if (deleteOpen) setOpenDeleteId(null);
                     }}
-                    onPointerDown={(event) => {
-                      swipeStartXRef.current = event.clientX;
-                    }}
-                    onPointerUp={(event) => {
-                      const startX = swipeStartXRef.current;
-                      const endX = event.clientX;
-                      swipeStartXRef.current = null;
-                      if (startX === null || endX === undefined) return;
-                      if (endX - startX < -40) {
-                        setOpenDeleteId(friend.otherMemberId);
-                      } else if (endX - startX > 40) {
-                        setOpenDeleteId(null);
-                      }
-                    }}
-                    style={{
-                      position: 'relative',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 12,
-                      padding: '10px 4px',
-                      backgroundColor: '#111111',
-                      color: '#f5f5f5',
-                      textDecoration: 'none',
-                      transform: deleteOpen
-                        ? 'translateX(-84px)'
-                        : 'translateX(0)',
-                      transition: 'transform 160ms ease',
-                      boxSizing: 'border-box',
-                    }}
+                    onPointerDown={handlePointerDown}
+                    onPointerUp={handlePointerUp}
+                    style={rowStyle}
                   >
-                    <FriendAvatar iconUrl={friend.otherIconUrl} />
-                    <span style={{ flex: 1, minWidth: 0 }}>
-                      <span
-                        style={{
-                          display: 'block',
-                          fontSize: 15,
-                          fontWeight: 700,
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap',
-                        }}
-                      >
-                        {friend.otherName ||
-                          uiText(locale, 'chatMemberNameFallback')}
-                      </span>
-                      {preview?.preview && (
-                        <span
-                          style={{
-                            display: 'block',
-                            fontSize: 12.5,
-                            color: '#a3a3a3',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            whiteSpace: 'nowrap',
-                            marginTop: 1,
-                          }}
-                        >
-                          {preview.preview}
-                        </span>
-                      )}
-                    </span>
-                    {(preview?.unread ?? 0) > 0 && (
-                      <span
-                        style={{
-                          backgroundColor: '#dc2626',
-                          color: '#fff',
-                          fontSize: 11.5,
-                          fontWeight: 800,
-                          borderRadius: 999,
-                          padding: '1px 7px',
-                        }}
-                      >
-                        {preview?.unread}
-                      </span>
-                    )}
-                  </a>
+                    {rowContent}
+                  </div>
                 </div>
               );
             })}
@@ -452,6 +463,65 @@ export function MemberFriendsPanel({
               {uiText(locale, 'friendSwipeDeleteNote')}
             </p>
           </>
+        )}
+      </div>
+
+      <div style={{ borderTop: '1px solid #262626', paddingTop: 10 }}>
+        <h3 style={{ fontSize: 13.5, fontWeight: 800, margin: '0 0 4px' }}>
+          {uiText(locale, 'friendBlockedTitle')}
+        </h3>
+        <p style={{ fontSize: 12, color: '#a3a3a3', margin: '0 0 4px' }}>
+          {uiText(locale, 'friendBlockedNote')}
+        </p>
+        {blockedMembers.length === 0 ? (
+          <p style={{ fontSize: 13.5, color: '#a3a3a3', margin: '8px 0' }}>
+            {uiText(locale, 'friendBlockedEmpty')}
+          </p>
+        ) : (
+          blockedMembers.map((blocked) => (
+            <div
+              key={blocked.otherMemberId}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 12,
+                padding: '9px 0',
+              }}
+            >
+              <FriendAvatar iconUrl={blocked.otherIconUrl} />
+              <span
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  fontSize: 15,
+                  fontWeight: 700,
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {blocked.otherName ||
+                  uiText(locale, 'chatMemberNameFallback')}
+              </span>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => onUnblockMember(blocked.otherMemberId)}
+                style={{
+                  padding: '8px 12px',
+                  fontSize: 13,
+                  fontWeight: 700,
+                  borderRadius: 999,
+                  border: '1px solid #404040',
+                  backgroundColor: '#171717',
+                  color: '#f5f5f5',
+                  cursor: 'pointer',
+                }}
+              >
+                {uiText(locale, 'friendUnblock')}
+              </button>
+            </div>
+          ))
         )}
       </div>
     </section>

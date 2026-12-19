@@ -14,6 +14,17 @@ import {
   markMemberChatThreadRead,
 } from '@/lib/member-chat-store';
 import { buildMemberChatThreadView } from '@/lib/member-chat-view';
+import { isMemberPairBlocked } from '@/lib/member-friend-store';
+
+/** ブロック関係のペアか（相手が特定できないときは false）。 */
+async function pairBlocked(
+  memberIds: readonly string[],
+  myMemberId: string,
+): Promise<boolean> {
+  const other = memberIds.find((id) => id !== myMemberId);
+  if (!other) return false;
+  return isMemberPairBlocked(myMemberId, other);
+}
 
 export const dynamic = 'force-dynamic';
 
@@ -36,7 +47,8 @@ export async function GET(
   if (
     !thread ||
     !view ||
-    thread.hiddenForMemberIds.includes(identity.identityKey)
+    thread.hiddenForMemberIds.includes(identity.identityKey) ||
+    (await pairBlocked(thread.memberIds, identity.identityKey))
   ) {
     return NextResponse.json(
       { error: 'スレッドが見つかりません' },
@@ -66,7 +78,8 @@ export async function POST(
   if (
     !thread ||
     !thread.memberIds.includes(identity.identityKey) ||
-    thread.hiddenForMemberIds.includes(identity.identityKey)
+    thread.hiddenForMemberIds.includes(identity.identityKey) ||
+    (await pairBlocked(thread.memberIds, identity.identityKey))
   ) {
     return NextResponse.json(
       { error: 'スレッドが見つかりません' },
