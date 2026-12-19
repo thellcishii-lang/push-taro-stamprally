@@ -48,7 +48,14 @@ beforeEach(() => {
       const url = String(input);
       const body = url.includes('/api/authenticator/status')
         ? { linked: fetchState.linked, recoveryId: fetchState.recoveryId }
-        : {};
+        : url.includes('/api/authenticator/start')
+          ? {
+              recoveryId: '8KQ3Z-9W4MD',
+              otpauthUri:
+                'otpauth://totp/Push-taro%3A8KQ3Z-9W4MD?secret=JBSWY3DPEHPK3PXP&issuer=Push-taro&algorithm=SHA1&digits=6&period=30',
+              secretBase32: 'JBSWY3DPEHPK3PXP',
+            }
+          : {};
       return {
         ok: true,
         status: 200,
@@ -117,4 +124,25 @@ describe('VisitorAuthenticatorLink', () => {
     expect(container.textContent).toContain('復旧ID: 8KQ3Z-9W4MD');
     await act(async () => root.unmount());
   });
+  it('同じスマホ用に、otpauth ディープリンクとセットアップキーが出る', async () => {
+    const { container, root } = await renderLink('registered');
+    const toggle = container.querySelector('button[role="switch"]');
+    await click(toggle as Element);
+    for (let i = 0; i < 6; i++) {
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 0));
+      });
+    }
+    const openAppLink = [...container.querySelectorAll('a')].find((a) =>
+      (a.getAttribute('href') || '').startsWith('otpauth://'),
+    );
+    expect(openAppLink).toBeTruthy();
+    expect(openAppLink?.getAttribute('href')).toContain('secret=JBSWY3DPEHPK3PXP');
+    expect(openAppLink?.textContent).toContain('Authenticatorアプリで開く');
+    expect(container.textContent).toContain('セットアップキー');
+    expect(container.textContent).toContain('JBSW Y3DP EHPK 3PXP');
+    expect(container.textContent).toContain('8KQ3Z-9W4MD');
+    await act(async () => root.unmount());
+  });
+
 });
