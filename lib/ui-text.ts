@@ -1891,6 +1891,49 @@ export const UI_TEXT = {
     zh: '适用应用：Google Authenticator（免费）。关联是自愿的，不关联也可照常使用。',
     ko: '대상 앱: Google Authenticator(무료). 연동은 선택 사항이며, 하지 않아도 지금까지처럼 사용할 수 있습니다.',
   },
+  // 共通ポータル連携（ポータルで1回連携すれば全製品が自動で対象）
+  authPortalLinkedBadge: {
+    ja: '連携済み（ポータル）',
+    en: 'Linked (portal)',
+    zh: '已关联（门户）',
+    ko: '연동됨(포털)',
+  },
+  authPortalLinkedNote: {
+    ja: '共通ポータルで連携済みのため、このスタンプラリーも自動で対象です。機種変更の時は、ポータルの復旧IDとコードで引き継げます。連携の管理はポータルで行えます。',
+    en: 'You are already linked on the shared portal, so this stamp rally is covered automatically. When you change phones, you can carry over with the portal recovery ID and code. Manage the link on the portal.',
+    zh: '您已在共通门户完成关联，因此本集章活动也自动适用。更换手机时，可用门户的恢复ID和代码进行继承。关联的管理可在门户中进行。',
+    ko: '공통 포털에서 이미 연동되어 있어 이 스탬프 랠리도 자동으로 대상입니다. 기기를 바꿀 때는 포털의 복구 ID와 코드로 이어받을 수 있습니다. 연동 관리는 포털에서 할 수 있습니다.',
+  },
+  authPortalRecoveryIdLine: {
+    ja: 'ポータルの復旧ID: {id}',
+    en: 'Portal recovery ID: {id}',
+    zh: '门户恢复ID：{id}',
+    ko: '포털 복구 ID: {id}',
+  },
+  authPortalOpenButton: {
+    ja: 'ポータルを開く',
+    en: 'Open the portal',
+    zh: '打开门户',
+    ko: '포털 열기',
+  },
+  authPortalNote: {
+    ja: '共通ポータルで1回連携すれば、ポータルに入っている全製品が自動で対象になります。機種変更の時の引き継ぎも1回で済みます。',
+    en: 'Link once on the shared portal and every product in the portal is covered automatically — one carry-over restores them all when you change phones.',
+    zh: '在共通门户关联一次，门户中的所有产品都会自动适用。更换手机时也只需继承一次。',
+    ko: '공통 포털에서 한 번 연동하면 포털에 들어 있는 모든 제품이 자동으로 대상이 됩니다. 기기를 바꿀 때의 이어받기도 한 번으로 끝납니다.',
+  },
+  authPortalLinkButton: {
+    ja: 'ポータルで連携する',
+    en: 'Link on the portal',
+    zh: '在门户关联',
+    ko: '포털에서 연동하기',
+  },
+  authPortalRecoverNote: {
+    ja: '共通ポータルで連携した方は、ポータルの復旧IDでも引き継げます。',
+    en: 'If you linked on the shared portal, the portal recovery ID works here too.',
+    zh: '如果您是在共通门户关联的，也可以用门户的恢复ID进行继承。',
+    ko: '공통 포털에서 연동하신 분은 포털의 복구 ID로도 이어받을 수 있습니다.',
+  },
   authToggleLabel: {
     ja: '引き継ぎ連携',
     en: 'Carry-over link',

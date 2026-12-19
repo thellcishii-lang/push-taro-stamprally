@@ -12,6 +12,14 @@
  *      連携ドキュメントの所有者も新端末へ移す
  * エラーメッセージは「復旧IDが無いのか、コードが違うのか」を
  * 区別しない形にそろえる（総当たりへの情報漏れを避ける）。本家と同じ方式。
+ *
+ * ポータル連携（共通ポータルで1回連携すれば全製品が対象）:
+ *   この製品の連携ドキュメントが無い（not_found）場合だけ、ポータルの
+ *   復旧ID＋コードでも検証する。通ればポータル側が返した旧本人キーの
+ *   データを新端末へ付け替える（viaPortal: true）。コード違い・リプレイ・
+ *   ロックなど、この製品側で判定が付いた場合はポータルへは回さない
+ *   （試行制限の二重カウントと情報漏れを避けるため）。ポータルの確認に
+ *   失敗した場合は従来どおり一般エラーに倒す。
  */
 import { NextResponse } from 'next/server';
 import { enforceRateLimit } from '@/lib/rate-limit';
@@ -23,12 +31,14 @@ import {
   transferMemberData,
   verifyRecoveryCode,
 } from '@/lib/authenticator';
+import { verifyPortalRecovery } from '@/lib/portal-authenticator-client';
 import { isValidRecoveryId } from '@/lib/totp';
 import { memberIdForDevice } from '@/lib/event-coupon';
 
 export const dynamic = 'force-dynamic';
 
 const GENERIC_ERROR = '復旧IDまたはコードが正しくありません';
+const LOCKED_ERROR = '試行回数が上限に達しました。しばらく待ってから再度お試しください';
 
 export async function POST(request: Request) {
   const retryAfter = await enforceRateLimit(request, 'authenticator-recover', 10, 60 * 1000);
@@ -66,10 +76,28 @@ export async function POST(request: Request) {
     const { result, link } = await verifyRecoveryCode(recoveryId, code);
     if (!result.ok || !link) {
       if (!result.ok && result.reason === 'locked') {
-        return NextResponse.json(
-          { error: '試行回数が上限に達しました。しばらく待ってから再度お試しください' },
-          { status: 429 },
-        );
+        return NextResponse.json({ error: LOCKED_ERROR }, { status: 429 });
+      }
+      // この製品の連携が無い場合だけ、ポータルの復旧IDでも引き継げるか試す
+      if (!result.ok && result.reason === 'not_found') {
+        const portal = await verifyPortalRecovery(recoveryId, code, identity.memberId);
+        if (portal && !portal.ok && portal.locked) {
+          return NextResponse.json({ error: LOCKED_ERROR }, { status: 429 });
+        }
+        if (portal?.ok && portal.identityKey) {
+          if (portal.identityKey === identity.memberId) {
+            return NextResponse.json({ alreadyCurrent: true, eventCount: 0, viaPortal: true });
+          }
+          const { transferredEventIds } = await transferMemberData(
+            { uid: '', memberId: portal.identityKey },
+            identity,
+          );
+          return NextResponse.json({
+            alreadyCurrent: false,
+            eventCount: transferredEventIds.length,
+            viaPortal: true,
+          });
+        }
       }
       return NextResponse.json({ error: GENERIC_ERROR }, { status: 400 });
     }
