@@ -6,6 +6,7 @@ import { NextResponse } from 'next/server';
 import { db, messaging } from '@/lib/firebase-admin';
 import { EVENT_SUBCOLLECTIONS, localeTopic } from '@/lib/event';
 import { getEvent } from '@/lib/event-store';
+import { subscriberTokens } from '@/lib/event-register';
 import { resolveLocale } from '@/lib/i18n';
 import { resolvePortalMember, setPortalEventMuted } from '@/lib/portal';
 
@@ -57,19 +58,20 @@ export async function POST(request: Request) {
 
   await setPortalEventMuted(auth.memberId, eventId, muted);
 
-  // 配信自体を止める／再開する: 本人の端末トークンをトピックから外す・付ける
+  // 配信自体を止める／再開する: 本人の全トークン（開く場所ごと）を
+  // トピックから外す・付ける
   const sub = subscriberSnap.data() ?? {};
-  const token = typeof sub.fcmToken === 'string' ? sub.fcmToken : '';
-  if (token) {
+  const tokens = subscriberTokens(sub);
+  if (tokens.length > 0) {
     const topic = localeTopic(
       eventId,
       resolveLocale(sub.lang, event.defaultLocale),
     );
     try {
       if (muted) {
-        await messaging.unsubscribeFromTopic([token], topic);
+        await messaging.unsubscribeFromTopic(tokens, topic);
       } else {
-        await messaging.subscribeToTopic([token], topic);
+        await messaging.subscribeToTopic(tokens, topic);
       }
     } catch (error) {
       console.warn('[PORTAL] 通知オンオフのトピック操作をスキップ:', error);

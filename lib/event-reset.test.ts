@@ -77,6 +77,13 @@ describe('groupSubscriberTokensByLocale', () => {
     expect(byLocale.get('ja')).toEqual(['tok-1', 'tok-2']);
   });
 
+  it('複数トークンのドキュメントは全トークンを対象にする', () => {
+    const byLocale = groupSubscriberTokensByLocale([
+      { fcmToken: 'tok-2', fcmTokens: ['tok-1', 'tok-2'], lang: 'ja' },
+    ]);
+    expect(byLocale.get('ja')).toEqual(['tok-1', 'tok-2']);
+  });
+
   it('空入力では空の Map を返す', () => {
     expect(groupSubscriberTokensByLocale([]).size).toBe(0);
   });

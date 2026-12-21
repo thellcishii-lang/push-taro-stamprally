@@ -66,6 +66,9 @@ export async function POST(
     return NextResponse.json({ error: '有効な fcmToken が必要です' }, { status: 400 });
   }
   const lang = typeof body.lang === 'string' ? body.lang : undefined;
+  // 'heal' は許可済み端末が開いたときの自動付け直し。それ以外は本人の
+  // 明示的な有効化として扱う（通知オフ状態の解除可否が変わる）。
+  const source = body.source === 'heal' ? 'heal' : 'explicit';
   // 年代・性別は任意。許可コードのときだけ登録処理へ渡し、不正値や
   // 未送信は「送られなかった」扱いに倒す（保存側で null / 未更新になる）。
   const ageBand = normalizeAgeBand(body.ageBand);
@@ -83,12 +86,16 @@ export async function POST(
       phoneE164: decoded.phone_number,
       fcmToken,
       lang,
+      source,
       ...demographics,
     });
     if (!result.ok) {
       return NextResponse.json({ error: result.error }, { status: result.status });
     }
-    return NextResponse.json({ ok: true, memberId: result.memberId }, { status: 201 });
+    return NextResponse.json(
+      { ok: true, memberId: result.memberId, pushEnabled: result.pushEnabled },
+      { status: 201 },
+    );
   }
 
   // 端末認証: 匿名認証の uid が端末の識別子になる。
@@ -99,10 +106,14 @@ export async function POST(
     deviceUid: decoded.uid,
     fcmToken,
     lang,
+    source,
     ...demographics,
   });
   if (!result.ok) {
     return NextResponse.json({ error: result.error }, { status: result.status });
   }
-  return NextResponse.json({ ok: true, memberId: result.memberId }, { status: 201 });
+  return NextResponse.json(
+    { ok: true, memberId: result.memberId, pushEnabled: result.pushEnabled },
+    { status: 201 },
+  );
 }

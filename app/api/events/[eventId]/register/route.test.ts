@@ -56,10 +56,11 @@ function callPost(token?: string, extraBody: Record<string, unknown> = {}) {
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.getEvent.mockResolvedValue({ id: EVENT_ID, ownerUid: 'owner-1' });
-  mocks.registerEventVisitor.mockResolvedValue({ ok: true, memberId: 'phone-member' });
+  mocks.registerEventVisitor.mockResolvedValue({ ok: true, memberId: 'phone-member', pushEnabled: true });
   mocks.registerEventDeviceVisitor.mockResolvedValue({
     ok: true,
     memberId: 'device-member',
+    pushEnabled: true,
   });
 });
 
@@ -81,6 +82,7 @@ describe('POST /api/events/[eventId]/register', () => {
       phoneE164: PHONE,
       fcmToken: 'fcm-token-1',
       lang: 'ja',
+      source: 'explicit',
     });
     expect(mocks.registerEventDeviceVisitor).not.toHaveBeenCalled();
     expect((await response.json()).memberId).toBe('phone-member');
@@ -104,9 +106,12 @@ describe('POST /api/events/[eventId]/register', () => {
       deviceUid: DEVICE_UID,
       fcmToken: 'fcm-token-1',
       lang: 'ja',
+      source: 'explicit',
     });
     expect(mocks.registerEventVisitor).not.toHaveBeenCalled();
-    expect((await response.json()).memberId).toBe('device-member');
+    const body = await response.json();
+    expect(body.memberId).toBe('device-member');
+    expect(body.pushEnabled).toBe(true);
   });
 
   it('SMSオフ: 有効な年代・性別はそのまま登録処理へ渡す', async () => {
@@ -118,6 +123,7 @@ describe('POST /api/events/[eventId]/register', () => {
       deviceUid: DEVICE_UID,
       fcmToken: 'fcm-token-1',
       lang: 'ja',
+      source: 'explicit',
       ageBand: '30s',
       gender: 'female',
     });
@@ -132,6 +138,7 @@ describe('POST /api/events/[eventId]/register', () => {
       phoneE164: PHONE,
       fcmToken: 'fcm-token-1',
       lang: 'ja',
+      source: 'explicit',
       ageBand: '70-plus',
       gender: 'no-answer',
     });
@@ -146,6 +153,7 @@ describe('POST /api/events/[eventId]/register', () => {
       deviceUid: DEVICE_UID,
       fcmToken: 'fcm-token-1',
       lang: 'ja',
+      source: 'explicit',
     });
   });
 
