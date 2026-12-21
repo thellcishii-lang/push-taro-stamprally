@@ -31,6 +31,7 @@
 
 import { db, messaging } from './firebase-admin';
 import { isPortalEventMuted } from './portal';
+import { subscriberTokens } from './event-register';
 import { SUPPORTED_LOCALES, type Locale } from './i18n';
 import type { SiteChatSettings } from './event-site';
 
@@ -485,9 +486,11 @@ export function shopOpenChatAvailable(
 
 /**
  * 問い合わせへの返信を参加者へプッシュで知らせる。
- * 宛先は subscribers/{memberId} の fcmToken（言語は購読レコードの lang）。
+ * 宛先は subscribers/{memberId} の全トークン（開く場所ごとに別）。
  * ポータルで通知オフの端末には送らない。失敗しても返信自体は成立
  * させるため、例外は握って成否だけ返す（呼び出し側は無視してよい）。
+ * FCM が無効と返したトークン（アイコン削除などで死んだ分）は
+ * 購読レコードから外し、死んだ宛先へ送り続けない。
  */
 export async function notifyMemberOfChatReply(
   eventId: string,
@@ -495,25 +498,59 @@ export async function notifyMemberOfChatReply(
   input: { title: string; body: string },
 ): Promise<boolean> {
   try {
-    const snap = await db
+    const ref = db
       .collection('events')
       .doc(eventId)
       .collection('subscribers')
-      .doc(memberId)
-      .get();
+      .doc(memberId);
+    const snap = await ref.get();
     if (!snap.exists) return false;
-    const token = snap.data()?.fcmToken;
-    if (typeof token !== 'string' || !token) return false;
-    const muted = await isPortalEventMuted(eventId, memberId).catch(
-      () => false,
+    const tokens = subscriberTokens(snap.data());
+    if (tokens.length === 0) return false;
+    // ミュート判定に失敗したときは送らない側（オフ側）に倒す
+    const muted = await isPortalEventMuted(memberId, eventId).catch(
+      () => true,
     );
     if (muted) return false;
-    await messaging.send({
-      token,
-      notification: { title: input.title, body: input.body },
-      data: { kind: 'chat-reply', eventId },
-    });
-    return true;
+    let delivered = false;
+    const invalidTokens: string[] = [];
+    for (const token of tokens) {
+      try {
+        await messaging.send({
+          token,
+          notification: { title: input.title, body: input.body },
+          data: { kind: 'chat-reply', eventId },
+        });
+        delivered = true;
+      } catch (error) {
+        const code =
+          typeof error === 'object' && error !== null && 'code' in error
+            ? String((error as { code?: unknown }).code)
+            : '';
+        if (
+          code === 'messaging/registration-token-not-registered' ||
+          code === 'messaging/invalid-registration-token'
+        ) {
+          invalidTokens.push(token);
+        } else {
+          console.warn('[chat] 返信プッシュをスキップ:', error);
+        }
+      }
+    }
+    if (invalidTokens.length > 0) {
+      const remaining = tokens.filter(
+        (token) => !invalidTokens.includes(token),
+      );
+      await ref
+        .update({
+          fcmTokens: remaining,
+          fcmToken: remaining[remaining.length - 1] ?? '',
+        })
+        .catch((error) =>
+          console.warn('[chat] 無効トークンの整理をスキップ:', error),
+        );
+    }
+    return delivered;
   } catch (error) {
     console.warn('[chat] 返信プッシュをスキップ:', error);
     return false;

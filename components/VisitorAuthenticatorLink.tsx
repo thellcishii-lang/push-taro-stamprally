@@ -104,6 +104,8 @@ export function VisitorAuthenticatorLink({ locale, mode, accent = DEFAULT_ACCENT
   const [portalSessionUrl, setPortalSessionUrl] = useState<string | null>(null);
 
   const [modalOpen, setModalOpen] = useState(false);
+  // 「共通ポータルとは？」の説明の開閉
+  const [portalAboutOpen, setPortalAboutOpen] = useState(false);
   const [branch, setBranch] = useState<Branch>(mode === 'unregistered' ? 'recover' : 'link');
   const [setup, setSetup] = useState<{ recoveryId: string; otpauthUri: string; secretBase32: string } | null>(null);
   const [secretCopied, setSecretCopied] = useState(false);
@@ -408,25 +410,6 @@ export function VisitorAuthenticatorLink({ locale, mode, accent = DEFAULT_ACCENT
           <p style={{ fontSize: 12, color: '#475569', lineHeight: 1.7, margin: '8px 0 0' }}>
             {t('authPortalLinkedNote')}
           </p>
-          {portalSessionUrl && (
-            <a
-              href={portalSessionUrl}
-              style={{
-                display: 'inline-block',
-                marginTop: 10,
-                padding: '8px 16px',
-                backgroundColor: '#ffffff',
-                border: '1px solid #e7ddd0',
-                color: accent,
-                fontSize: 12,
-                fontWeight: 700,
-                borderRadius: 9,
-                textDecoration: 'none',
-              }}
-            >
-              {t('authPortalOpenButton')}
-            </a>
-          )}
         </div>
       ) : (
       <>
@@ -532,31 +515,65 @@ export function VisitorAuthenticatorLink({ locale, mode, accent = DEFAULT_ACCENT
       )}
       {linkState === 'off' && (
         <div style={{ marginTop: 12 }}>
-          <p style={{ fontSize: 12, color: '#475569', lineHeight: 1.7, margin: '0 0 8px' }}>
+          <p style={{ fontSize: 12, color: '#475569', lineHeight: 1.7, margin: 0 }}>
             {t('authPortalNote')}
           </p>
-          {portalSessionUrl && (
-            <a
-              href={portalSessionUrl}
-              style={{
-                display: 'inline-block',
-                padding: '8px 16px',
-                backgroundColor: '#ffffff',
-                border: '1px solid #e7ddd0',
-                color: accent,
-                fontSize: 12,
-                fontWeight: 700,
-                borderRadius: 9,
-                textDecoration: 'none',
-              }}
-            >
-              {t('authPortalLinkButton')}
-            </a>
-          )}
         </div>
       )}
       </>
       )}
+
+      {/* 共通ポータルへの入口（このカード内ではここ1か所だけ）。
+          以前は小さな文字リンクと画面側のボタンが重なって2つ並び、
+          目立たなかったため、大きなボタンに一本化した。説明ボタンで
+          共通ポータルの説明を開ける。 */}
+      <div style={{ marginTop: 14 }}>
+        <a
+          href={portalSessionUrl ?? 'https://push-taro.com/api/portal/session'}
+          style={{
+            ...primaryButtonStyle,
+            backgroundColor: accent,
+            display: 'block',
+            textAlign: 'center',
+            textDecoration: 'none',
+            boxSizing: 'border-box',
+          }}
+        >
+          {t('authPortalOpenButton')}
+        </a>
+        <button
+          type="button"
+          onClick={() => setPortalAboutOpen((open) => !open)}
+          aria-expanded={portalAboutOpen}
+          style={{
+            display: 'block',
+            margin: '8px auto 0',
+            padding: '6px 12px',
+            fontSize: 12.5,
+            fontWeight: 700,
+            color: accent,
+            backgroundColor: '#ffffff',
+            border: `1px solid ${accent}`,
+            borderRadius: 999,
+            cursor: 'pointer',
+          }}
+        >
+          {t('portalAboutButton')} {portalAboutOpen ? '▲' : '▼'}
+        </button>
+        {portalAboutOpen && (
+          <p
+            style={{
+              fontSize: 12.5,
+              color: '#334155',
+              lineHeight: 1.8,
+              margin: '10px 0 0',
+              whiteSpace: 'pre-line',
+            }}
+          >
+            {t('portalAboutBody')}
+          </p>
+        )}
+      </div>
 
       {/* 認証画面（モーダル） */}
       {modalOpen && (

@@ -73,6 +73,7 @@ import { authAdmin, db, messaging } from './firebase-admin';
 import { EVENT_SUBCOLLECTIONS, localeTopic, parseStampMilestones } from './event';
 import { SUPPORTED_LOCALES } from './i18n';
 import { claimIdFor, memberIdForDevice } from './event-coupon';
+import { subscriberTokens } from './event-register';
 import { repointMemberAliases } from './member-alias';
 import {
   EVENT_FREE_COUPONS_COLLECTION,
@@ -964,7 +965,7 @@ async function transferEventMemberData(
   eventId: string,
   oldKeys: MemberKeys,
   newKeys: MemberKeys,
-): Promise<{ hadData: boolean; oldToken: string | null }> {
+): Promise<{ hadData: boolean; oldTokens: string[] }> {
   const base = eventRef(eventId);
   const membersRef = base.collection(EVENT_SUBCOLLECTIONS.members);
   const subscribersRef = base.collection(EVENT_SUBCOLLECTIONS.subscribers);
@@ -1260,10 +1261,9 @@ async function transferEventMemberData(
   // 入場用QRの保存内容もこのドキュメントに載るため一緒に消える
   // （新端末では登録し直し＋QRの取り込み直しが必要）。
   // 進行状態（stampRound・ログインボーナス等）は上で引き取ってある。
-  let oldToken: string | null = null;
+  let oldTokens: string[] = [];
   if (oldSubSnap.exists) {
-    const token = oldSubSnap.data()?.fcmToken;
-    oldToken = typeof token === 'string' && token ? token : null;
+    oldTokens = subscriberTokens(oldSubSnap.data());
     await batch.delete(oldSubRef);
   }
   if (newSubSnap.exists && Object.keys(mergedFields).length > 0) {
@@ -1497,7 +1497,7 @@ async function transferEventMemberData(
     newMemberId: newKeys.memberId,
   });
 
-  return { hadData, oldToken };
+  return { hadData, oldTokens };
 }
 
 /** 友達設定・友達関係・参加者同士チャット・保持控えを移す（ラリー横断） */
@@ -1690,10 +1690,14 @@ async function transferPortalData(
 }
 
 /** 旧端末のトークンを言語別トピックから外す（ベストエフォート） */
-async function unsubscribeOldToken(eventId: string, token: string): Promise<void> {
+async function unsubscribeOldTokens(
+  eventId: string,
+  tokens: string[],
+): Promise<void> {
+  if (tokens.length === 0) return;
   for (const locale of SUPPORTED_LOCALES) {
     try {
-      await messaging.unsubscribeFromTopic([token], localeTopic(eventId, locale));
+      await messaging.unsubscribeFromTopic(tokens, localeTopic(eventId, locale));
     } catch (error) {
       console.warn('[authenticator] 旧トークンのトピック解除をスキップ:', error);
     }
@@ -1714,16 +1718,15 @@ export async function transferMemberData(
   }
   const eventIds = await discoverTransferEventIds(oldKeys.memberId);
   const transferredEventIds: string[] = [];
-  const oldTokens: Array<{ eventId: string; token: string }> = [];
+  const oldTokens: Array<{ eventId: string; tokens: string[] }> = [];
 
   for (const eventId of eventIds) {
-    const { hadData, oldToken } = await transferEventMemberData(
-      eventId,
-      oldKeys,
-      newKeys,
-    );
+    const { hadData, oldTokens: eventOldTokens } =
+      await transferEventMemberData(eventId, oldKeys, newKeys);
     if (hadData) transferredEventIds.push(eventId);
-    if (oldToken) oldTokens.push({ eventId, token: oldToken });
+    if (eventOldTokens.length > 0) {
+      oldTokens.push({ eventId, tokens: eventOldTokens });
+    }
   }
 
   await transferMemberSocialData(oldKeys.memberId, newKeys.memberId);
@@ -1733,8 +1736,8 @@ export async function transferMemberData(
   await repointMemberAliases(oldKeys.memberId, newKeys.memberId);
 
   // 旧トークンのトピック解除は補助処理（失敗しても引き継ぎは成立させる）
-  for (const { eventId, token } of oldTokens) {
-    await unsubscribeOldToken(eventId, token);
+  for (const { eventId, tokens } of oldTokens) {
+    await unsubscribeOldTokens(eventId, tokens);
   }
 
   return { transferredEventIds };

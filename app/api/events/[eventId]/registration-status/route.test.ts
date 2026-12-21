@@ -13,19 +13,27 @@ const mocks = vi.hoisted(() => ({
   findOrganizerByOwnerUid: vi.fn(),
   subscriberDoc: vi.fn(),
   subscriberGet: vi.fn(),
+  portalProfileGet: vi.fn(),
 }));
 
 vi.mock('@/lib/firebase-admin', () => ({
   authAdmin: { verifyIdToken: mocks.verifyIdToken },
   getAdminAccessToken: vi.fn(async () => 'access-token'),
   db: {
-    collection: () => ({
-      doc: () => ({
-        collection: () => ({
-          doc: mocks.subscriberDoc,
-        }),
-      }),
-    }),
+    collection: (name: string) =>
+      name === 'events'
+        ? {
+            doc: () => ({
+              collection: () => ({
+                doc: mocks.subscriberDoc,
+              }),
+            }),
+          }
+        : { doc: () => ({ get: mocks.portalProfileGet }) },
+  },
+  messaging: {
+    subscribeToTopic: vi.fn(async () => ({})),
+    unsubscribeFromTopic: vi.fn(async () => ({})),
   },
 }));
 vi.mock('@/lib/event-store', () => ({
@@ -64,23 +72,47 @@ beforeEach(() => {
   mocks.findOrganizerByOwnerUid.mockResolvedValue(null);
   mocks.verifyIdToken.mockResolvedValue({ uid: DEVICE_UID });
   mocks.subscriberDoc.mockReturnValue({ get: mocks.subscriberGet });
-  mocks.subscriberGet.mockResolvedValue({ exists: true });
+  mocks.subscriberGet.mockResolvedValue({
+    exists: true,
+    data: () => ({ fcmToken: 'token-1', fcmTokens: ['token-1'], lang: 'ja' }),
+  });
+  mocks.portalProfileGet.mockResolvedValue({ exists: false, data: () => undefined });
 });
 
 describe('GET /api/events/[eventId]/registration-status', () => {
   it('購読者レコードがある端末は registered: true', async () => {
     const response = await callGet('token');
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ registered: true });
+    expect(await response.json()).toEqual({ registered: true, pushEnabled: true });
     // 本人キーは登録時と同じ導出（端末 uid のハッシュ）で引く
     expect(mocks.subscriberDoc).toHaveBeenCalledWith(memberIdForDevice(DEVICE_UID));
   });
 
-  it('購読者レコードが無い端末は registered: false', async () => {
-    mocks.subscriberGet.mockResolvedValue({ exists: false });
+  it('通知をオフにした端末は registered: true のまま pushEnabled: false', async () => {
+    mocks.subscriberGet.mockResolvedValue({
+      exists: true,
+      data: () => ({ fcmToken: '', fcmTokens: [], pushOptOut: true, lang: 'ja' }),
+    });
     const response = await callGet('token');
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ registered: false });
+    expect(await response.json()).toEqual({ registered: true, pushEnabled: false });
+  });
+
+  it('ポータルで通知オフにした先は pushEnabled: false', async () => {
+    mocks.portalProfileGet.mockResolvedValue({
+      exists: true,
+      data: () => ({ mutedEventIds: [EVENT_ID] }),
+    });
+    const response = await callGet('token');
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ registered: true, pushEnabled: false });
+  });
+
+  it('購読者レコードが無い端末は registered: false', async () => {
+    mocks.subscriberGet.mockResolvedValue({ exists: false, data: () => undefined });
+    const response = await callGet('token');
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ registered: false, pushEnabled: false });
   });
 
   it('認証が無ければ 401 で、購読者は引かない', async () => {

@@ -11,7 +11,9 @@ import { NextResponse } from 'next/server';
 import { db } from '@/lib/firebase-admin';
 import { EVENT_SUBCOLLECTIONS } from '@/lib/event';
 import { memberIdFromRequest } from '@/lib/event-member-auth';
+import { subscriberTokens } from '@/lib/event-register';
 import { getEvent } from '@/lib/event-store';
+import { isPortalEventMuted } from '@/lib/portal';
 import { syncUnifiedPortalTile } from '@/lib/portal-link';
 
 export const dynamic = 'force-dynamic';
@@ -37,6 +39,22 @@ export async function GET(
     .collection(EVENT_SUBCOLLECTIONS.subscribers)
     .doc(memberId)
     .get();
+  const registered = subscriberSnap.exists;
+  // pushEnabled は、本人の実際の購読（トークン）の有無。「登録済み」
+  // （購読者レコードの有無）の意味は変えず、画面は現在の開き方ではなく
+  // こちらで「通知が有効か」を表示する。本人が通知をオフにした場合は
+  // レコードが残っても pushEnabled は false になる。
+  const subData = subscriberSnap.exists ? subscriberSnap.data() : undefined;
+  // ポータルで通知オフにした先も「通知は有効でない」として返す。
+  // ミュート判定に失敗したときはオフ側に倒す（付け直しの誤作動防止）。
+  const portalMuted = registered
+    ? await isPortalEventMuted(memberId, eventId).catch(() => true)
+    : false;
+  const pushEnabled =
+    registered &&
+    subData?.pushOptOut !== true &&
+    !portalMuted &&
+    subscriberTokens(subData).length > 0;
 
   // 登録済みの来場者がトップを開いたタイミングで、共通ポータルの
   // バッジ数を最新に寄せる。前回送信分と変わったときだけ送られ、
@@ -54,5 +72,5 @@ export async function GET(
     }
   }
 
-  return NextResponse.json({ registered: subscriberSnap.exists });
+  return NextResponse.json({ registered, pushEnabled });
 }

@@ -1,6 +1,12 @@
 // lib/event-register.test.ts
 import { describe, expect, it } from 'vitest';
-import { evaluateRegistration, memberIdForPhone } from './event-register';
+import {
+  evaluateRegistration,
+  MAX_SUBSCRIBER_TOKENS,
+  memberIdForPhone,
+  mergeSubscriberTokens,
+  subscriberTokens,
+} from './event-register';
 
 const baseEvent = {
   status: 'live' as const,
@@ -47,5 +53,30 @@ describe('evaluateRegistration', () => {
   });
   it('上限に達していても登録済みの人の再登録（トークン更新）は通す', () => {
     expect(evaluateRegistration(baseEvent, '2026-11-08', 50_000, true)).toEqual({ allowed: true });
+  });
+});
+
+describe('subscriberTokens / mergeSubscriberTokens', () => {
+  it('旧形式の単一トークンも読める', () => {
+    expect(subscriberTokens({ fcmToken: 'a' })).toEqual(['a']);
+    expect(subscriberTokens({})).toEqual([]);
+    expect(subscriberTokens(null)).toEqual([]);
+    expect(subscriberTokens(undefined)).toEqual([]);
+  });
+  it('新形式と旧形式を重複なく合わせる', () => {
+    expect(
+      subscriberTokens({ fcmTokens: ['a', 'b', 'a', 1, ''], fcmToken: 'c' }),
+    ).toEqual(['a', 'b', 'c']);
+  });
+  it('新しいトークンは末尾へ置き、上限超過は古い順に外す', () => {
+    expect(mergeSubscriberTokens(['a', 'b'], 'a')).toEqual({
+      tokens: ['b', 'a'],
+      dropped: [],
+    });
+    const full = Array.from({ length: MAX_SUBSCRIBER_TOKENS }, (_, i) => `t${i}`);
+    expect(mergeSubscriberTokens(full, 'new')).toEqual({
+      tokens: [...full.slice(1), 'new'],
+      dropped: ['t0'],
+    });
   });
 });

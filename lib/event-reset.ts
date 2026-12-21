@@ -25,6 +25,7 @@ import {
   localeTopic,
 } from './event';
 import { normalizeLocale, type Locale } from './i18n';
+import { subscriberTokens } from './event-register';
 import { updateEvent } from './event-store';
 import {
   buildAndPersistFinalReport,
@@ -153,11 +154,12 @@ export function groupSubscriberTokensByLocale(
 ): Map<Locale, string[]> {
   const byLocale = new Map<Locale, string[]>();
   for (const data of docs) {
-    const token = data.fcmToken;
-    if (typeof token !== 'string' || token.length === 0) continue;
+    // 開く場所ごとの複数トークンをすべて対象にする（旧形式の単一分も含む）
+    const tokens = subscriberTokens(data);
+    if (tokens.length === 0) continue;
     const locale = normalizeLocale(data.lang);
     const list = byLocale.get(locale) ?? [];
-    list.push(token);
+    list.push(...tokens);
     byLocale.set(locale, list);
   }
   return byLocale;
