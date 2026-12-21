@@ -12,6 +12,7 @@
 import { FieldValue } from 'firebase-admin/firestore';
 import { authAdmin, db } from './firebase-admin';
 import { resolveMemberIdFromClaims } from './event-member-auth';
+import { getMemberAlias } from './member-alias';
 import { EVENT_SUBCOLLECTIONS } from './event';
 import { getEvent } from './event-store';
 import { buildNotices, listCampaigns } from './event-push';
@@ -254,10 +255,13 @@ export async function resolvePortalMember(
   if (!authHeader?.startsWith('Bearer ')) return null;
   try {
     const decoded = await authAdmin.verifyIdToken(authHeader.slice(7));
-    const memberId = resolveMemberIdFromClaims(decoded, false);
-    if (!memberId || typeof decoded.uid !== 'string' || !decoded.uid) {
+    const baseMemberId = resolveMemberIdFromClaims(decoded, false);
+    if (!baseMemberId || typeof decoded.uid !== 'string' || !decoded.uid) {
       return null;
     }
+    // ポータル引き継ぎで別名が付いた端末は、本人の memberId として扱う
+    const memberId =
+      (await getMemberAlias(baseMemberId).catch(() => null)) ?? baseMemberId;
     return { memberId, uid: decoded.uid };
   } catch {
     return null;

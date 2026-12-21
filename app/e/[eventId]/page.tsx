@@ -43,7 +43,8 @@ import {
   type AgeBand,
   type Gender,
 } from '@/lib/member-demographics';
-import { specialSiteUrl } from '@/lib/special-site';
+import { PORTAL_HOME_URL, specialSiteUrl } from '@/lib/special-site';
+import { parsePortalEntry, stripPortalEntryParams } from '@/lib/portal-entry';
 import { useEmbeddedView, withEmbedMarker } from '@/lib/site-viewer';
 import { syncAppBadge } from '@/lib/app-badge';
 import { SiteViewer } from '@/components/SiteViewer';
@@ -1075,6 +1076,15 @@ export default function EventVisitorPage() {
   const qrScannerRef = useRef<Html5Qrcode | null>(null);
   // 登録状態の確認は端末（uid）ごとに1回だけ行うための記録
   const registrationCheckRef = useRef<string | null>(null);
+  // 共通ポータルから開かれたかと、引き継ぎの完了待ち
+  const [fromPortal, setFromPortal] = useState(false);
+  const [handoffToken, setHandoffToken] = useState<string | null>(null);
+  const [handoffReady, setHandoffReady] = useState(true);
+  // iPhone のブラウザタブかホーム画面アプリか（通知案内の出し分け）
+  const [iosContext, setIosContext] = useState({
+    isIos: false,
+    isStandalone: false,
+  });
   // カタログで展開中の出店者グループ（検索中は全グループ展開扱い）
   const [openGroups, setOpenGroups] = useState<ReadonlySet<string>>(new Set());
   // タイルで開閉するセクション。アコーディオン式で、同時に開けるのは
@@ -1226,8 +1236,70 @@ export default function EventVisitorPage() {
   // 許可ダイアログは絶対に出さない: requestPermission は呼ばず、
   // 許可済み（'granted'）のときだけトークン取得を試みる。付け直しに
   // 失敗しても利用画面はそのまま出す。
+  // 共通ポータルのタイルから開かれた入口の処理。トークンは URL から
+  // 消して保持し、「ポータルから来た」印はセッション中保持する。
   useEffect(() => {
-    if (!user || !event || event.status !== 'live') return;
+    const entry = parsePortalEntry(window.location.search);
+    const persisted =
+      window.sessionStorage.getItem('portal-entry') === '1';
+    if (entry.fromPortal || persisted) {
+      setFromPortal(true);
+      window.sessionStorage.setItem('portal-entry', '1');
+    }
+    if (entry.token) {
+      setHandoffToken(entry.token);
+      setHandoffReady(false);
+    }
+    if (entry.fromPortal) {
+      const cleaned = stripPortalEntryParams(window.location.search);
+      window.history.replaceState(
+        null,
+        '',
+        `${window.location.pathname}${cleaned}${window.location.hash}`,
+      );
+    }
+    const nav = window.navigator as Navigator & { standalone?: boolean };
+    setIosContext({
+      isIos: /iphone|ipad|ipod/i.test(nav.userAgent),
+      isStandalone:
+        nav.standalone === true ||
+        window.matchMedia('(display-mode: standalone)').matches,
+    });
+  }, []);
+
+  // ポータル引き継ぎ: 認証が済んだら今の端末キーを本人へ結び付ける。
+  // 終わるまで登録状態の確認を待つ（結び付け前のキーで「未登録」と
+  // 誤判定しないため）。失敗しても従来どおり進める。
+  useEffect(() => {
+    if (!user || !handoffToken) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const idToken = await user.getIdToken();
+        await fetch('/api/portal/handoff', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({ token: handoffToken, eventId }),
+        });
+      } catch {
+        // 引き継ぎに失敗しても画面は止めない
+      } finally {
+        if (!cancelled) {
+          setHandoffToken(null);
+          setHandoffReady(true);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [user, handoffToken, eventId]);
+
+  useEffect(() => {
+    if (!user || !event || event.status !== 'live' || !handoffReady) return;
     const checkKey = `${eventId}:${user.uid}`;
     if (registrationCheckRef.current === checkKey) return;
     registrationCheckRef.current = checkKey;
@@ -1275,7 +1347,7 @@ export default function EventVisitorPage() {
     // locale は確認時点の表示言語を使う（依存に入れると言語切替のたびに
     // 再確認してしまうため、意図的に外している）
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user, event, eventId]);
+  }, [user, event, eventId, handoffReady]);
 
   // チャットの未読合計を取る（タイルとフローティングボタンの
   // バッジ用）。チャット入口が出るプロジェクトで、認証が済んで
@@ -1439,13 +1511,28 @@ export default function EventVisitorPage() {
         window.matchMedia('(display-mode: standalone)').matches;
       const isIos = /iphone|ipad|ipod/i.test(window.navigator.userAgent);
       if (isIos && !isStandalone) {
-        setMessage(uiText(locale, 'iosStandalone'));
+        setMessage(
+          uiText(locale, fromPortal ? 'portalIosNote' : 'iosStandalone'),
+        );
         return;
       }
 
+      if (typeof Notification === 'undefined') {
+        setMessage(uiText(locale, 'tokenFailed'));
+        return;
+      }
       const permission = await Notification.requestPermission();
       if (permission !== 'granted') {
-        setMessage(uiText(locale, 'permissionDenied'));
+        setMessage(
+          uiText(
+            locale,
+            permission === 'denied'
+              ? isIos
+                ? 'permissionDeniedIos'
+                : 'permissionDenied'
+              : 'permissionRetry',
+          ),
+        );
         return;
       }
       const fcmToken = await requestFCMToken({ shopName: event.name });
@@ -2287,6 +2374,27 @@ export default function EventVisitorPage() {
         </p>
       </a>
 
+      {fromPortal && (
+        <p style={{ margin: '14px 0 0' }}>
+          <a
+            href={PORTAL_HOME_URL}
+            style={{
+              display: 'inline-block',
+              fontSize: 14,
+              fontWeight: 700,
+              color: VIOLET,
+              border: `1px solid ${VIOLET}`,
+              borderRadius: 999,
+              padding: '8px 16px',
+              textDecoration: 'none',
+              background: '#fff',
+            }}
+          >
+            ‹ {uiText(locale, 'portalReturn')}
+          </a>
+        </p>
+      )}
+
       {/* 上部の入口・セクションはすべて2列タイルで並べる（初詣の
           タイル完成形を移植）。セクションタイルを押すと中身がタイル列の
           下（会員向けは下の会員セクション内）に展開する。アコーディオン
@@ -2525,6 +2633,11 @@ export default function EventVisitorPage() {
 
       {phase === 'register' && (
         <section style={{ ...cardStyle, marginTop: 20, padding: 16 }}>
+          {iosContext.isIos && !iosContext.isStandalone && (
+            <p style={{ fontSize: 14, margin: '0 0 12px' }}>
+              {uiText(locale, fromPortal ? 'portalIosNote' : 'iosStandalone')}
+            </p>
+          )}
           <p style={{ fontSize: 14, margin: 0 }}>{uiText(locale, 'demographicsIntro')}</p>
           <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginTop: 16 }}>
             {uiText(locale, 'ageBandLabel')}
@@ -2562,6 +2675,11 @@ export default function EventVisitorPage() {
       {phase === 'done' && (
         <section style={{ ...cardStyle, marginTop: 20, padding: 16 }}>
           <p style={{ fontSize: 17, fontWeight: 700, margin: 0 }}>{uiText(locale, 'doneTitle')}</p>
+          {fromPortal && iosContext.isIos && !iosContext.isStandalone && (
+            <p style={{ fontSize: 14, marginTop: 12 }}>
+              {uiText(locale, 'portalIosNote')}
+            </p>
+          )}
           <p style={{ fontSize: 14, marginTop: 12 }}>{uiText(locale, 'dailyResetNote')}</p>
           <p style={{ fontSize: 14, marginTop: 8 }}>
             {event.resetMode === 'keep-phones'

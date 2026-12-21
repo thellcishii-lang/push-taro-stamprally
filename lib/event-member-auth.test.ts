@@ -2,8 +2,53 @@
 // 認証方式（契約の smsAuthEnabled）による本人キー導出の分岐と、
 // 端末会員の memberId がスタンプ・クーポン・レビューの各キーに
 // そのまま流れること（電話会員と同じ作法で扱えること）を検証する。
-import { describe, expect, it } from 'vitest';
-import { resolveMemberIdFromClaims } from './event-member-auth';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const mocks = vi.hoisted(() => {
+  const aliasStore = new Map<string, Record<string, any>>();
+  const state = {
+    smsEnabled: false,
+    claims: { uid: 'uid-browser' } as Record<string, unknown>,
+  };
+  const db = {
+    collection: (name: string) => ({
+      doc: (id: string) => {
+        const path = `${name}/${id}`;
+        return {
+          get: async () => ({
+            exists: aliasStore.has(path),
+            data: () => aliasStore.get(path),
+          }),
+          set: async (data: Record<string, any>) => {
+            aliasStore.set(path, data);
+          },
+        };
+      },
+    }),
+  };
+  return { aliasStore, state, db };
+});
+
+vi.mock('@/lib/firebase-admin', () => ({
+  db: mocks.db,
+  authAdmin: { verifyIdToken: async () => mocks.state.claims },
+  messaging: {},
+}));
+vi.mock('@/lib/event-store', () => ({
+  getEvent: async () => ({ ownerUid: 'owner-1' }),
+}));
+vi.mock('@/lib/organizers', () => ({
+  findOrganizerByOwnerUid: async () => ({
+    smsAuthEnabled: mocks.state.smsEnabled,
+  }),
+}));
+
+import {
+  deviceMemberIdFromRequest,
+  memberIdFromRequest,
+  resolveMemberIdFromClaims,
+} from './event-member-auth';
+import { setMemberAlias } from './member-alias';
 import { claimIdFor, memberIdForDevice, memberIdForPhone } from './event-coupon';
 import { stampIdFor } from './event-stamp';
 import { reviewIdFor } from './event-review';
@@ -86,5 +131,47 @@ describe('端末会員の memberId の流れ（スタンプ・クーポン・レ
     expect(reviewIdFor(deviceMemberId, 'shop-a')).not.toBe(
       reviewIdFor(memberIdForPhone(PHONE), 'shop-a'),
     );
+  });
+});
+
+describe('ポータル引き継ぎの別名付け（memberIdFromRequest）', () => {
+  const request = () =>
+    new Request('http://localhost/api/test', {
+      headers: { authorization: 'Bearer test-token' },
+    });
+
+  beforeEach(() => {
+    mocks.aliasStore.clear();
+    mocks.state.smsEnabled = false;
+    mocks.state.claims = { uid: 'uid-browser' };
+  });
+
+  it('別名が付いた端末キーは本人の memberId になる', async () => {
+    await setMemberAlias(memberIdForDevice('uid-browser'), 'member-real', 'portal-handoff');
+    await expect(memberIdFromRequest(request(), 'event-1')).resolves.toEqual({
+      memberId: 'member-real',
+    });
+  });
+
+  it('別名が無ければ端末キーそのまま', async () => {
+    await expect(memberIdFromRequest(request(), 'event-1')).resolves.toEqual({
+      memberId: memberIdForDevice('uid-browser'),
+    });
+  });
+
+  it('SMS方式では別名を適用せず電話番号キーのまま', async () => {
+    mocks.state.smsEnabled = true;
+    mocks.state.claims = { uid: 'uid-phone', phone_number: PHONE };
+    await setMemberAlias(memberIdForPhone(PHONE), 'member-real', 'portal-handoff');
+    await expect(memberIdFromRequest(request(), 'event-1')).resolves.toEqual({
+      memberId: memberIdForPhone(PHONE),
+    });
+  });
+
+  it('deviceMemberIdFromRequest でも別名が効く', async () => {
+    await setMemberAlias(memberIdForDevice('uid-browser'), 'member-real', 'portal-handoff');
+    await expect(deviceMemberIdFromRequest(request())).resolves.toEqual({
+      memberId: 'member-real',
+    });
   });
 });

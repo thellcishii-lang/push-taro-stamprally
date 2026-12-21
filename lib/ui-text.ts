@@ -145,6 +145,30 @@ export const UI_TEXT = {
     zh: '未获得通知许可。请在浏览器设置中允许通知。',
     ko: '알림이 허용되지 않았습니다. 브라우저 설정에서 알림을 허용해 주세요.',
   },
+  permissionDeniedIos: {
+    ja: '通知が許可されませんでした。iPhoneの「設定」→「通知」→ このアプリで通知を許可してください。',
+    en: 'Notifications were not allowed. Please allow them in iPhone Settings → Notifications → this app.',
+    zh: '未获得通知许可。请在 iPhone 的「设置」→「通知」→ 本应用中允许通知。',
+    ko: '알림이 허용되지 않았습니다. iPhone의 「설정」→「알림」→ 이 앱에서 알림을 허용해 주세요.',
+  },
+  permissionRetry: {
+    ja: '通知の許可が完了しませんでした。もう一度ボタンをタップして「許可」を選んでください。',
+    en: 'Notification permission was not completed. Please tap the button again and choose "Allow".',
+    zh: '通知许可未完成。请再次点按按钮并选择「允许」。',
+    ko: '알림 허용이 완료되지 않았습니다. 버튼을 다시 탭하고 「허용」을 선택해 주세요.',
+  },
+  portalReturn: {
+    ja: 'マイポータルに戻る',
+    en: 'Back to My Portal',
+    zh: '返回我的门户',
+    ko: '마이포털로 돌아가기',
+  },
+  portalIosNote: {
+    ja: 'マイポータルから開いています。通知を受け取るには、ホーム画面に追加したアイコンから開いてください。',
+    en: 'You opened this from My Portal. To receive notifications, please open it from the icon added to your Home Screen.',
+    zh: '您是从我的门户打开的。如需接收通知，请从已添加到主屏幕的图标打开。',
+    ko: '마이포털에서 열었습니다. 알림을 받으려면 홈 화면에 추가한 아이콘으로 열어 주세요.',
+  },
   tokenFailed: {
     ja: '通知トークンの取得に失敗しました。対応ブラウザでお試しください。',
     en: 'Failed to get a notification token. Please try a supported browser.',
