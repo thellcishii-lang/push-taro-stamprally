@@ -62,14 +62,14 @@ function renderScanner(onCode = vi.fn()) {
 
 function buttonByText(container: HTMLElement, text: string) {
   const button = [...container.querySelectorAll('button')].find(
-    (candidate) => candidate.textContent === text,
+    (candidate) => (candidate.textContent ?? '').includes(text),
   );
   if (!button) throw new Error(`button not found: ${text}`);
   return button;
 }
 
 describe('MemberFriendQrScanner', () => {
-  it('読み取り枠と開始ボタンを出し、友達 QR のコードを渡す', async () => {
+  it('読み取り枠自体が開始ボタンで、押すとカメラが起動し友達 QR のコードを渡す', async () => {
     const { container, root, onCode } = renderScanner();
     expect(
       container.querySelector('[data-testid="member-friend-qr-reader"]'),

@@ -32,6 +32,10 @@ import {
   getMemberFriendStates,
   listBlockedOtherMemberIds,
 } from '@/lib/member-friend-store';
+import {
+  recordMemberDisplayName,
+  resolveMemberDisplayNames,
+} from '@/lib/member-display-name';
 
 export const dynamic = 'force-dynamic';
 
@@ -113,6 +117,12 @@ export async function GET(
             ),
         )
       : new Map<string, boolean>();
+  // 名前は正本（ポータルプロフィール→チャットプロフィール）で解決し、
+  // 名前変更が過去の発言にも反映されるようにする
+  const displayNames = await resolveMemberDisplayNames(
+    eventId,
+    messages.map((message) => message.memberId),
+  );
   return NextResponse.json({
     roomId,
     exhibitorName: exhibitor?.name ?? null,
@@ -123,10 +133,11 @@ export async function GET(
       const state = mine
         ? 'self'
         : (friendStates.get(message.memberId) ?? 'none');
+      const displayName = displayNames.get(message.memberId) || message.name;
       return {
         id: message.id,
-        name: message.name,
-        senderName: message.name,
+        name: displayName,
+        senderName: displayName,
         posterIconUrl: message.posterIconUrl,
         text: message.text,
         imageUrl: message.imageUrl,
@@ -230,6 +241,15 @@ export async function POST(
   const deviceAuth = await deviceMemberIdFromRequest(request);
   const posterMemberId =
     'memberId' in deviceAuth ? deviceAuth.memberId : auth.memberId;
+
+  // 名前入力は正本へ書き戻し、友達一覧などへも反映させる
+  await recordMemberDisplayName({
+    eventId,
+    memberId: auth.memberId,
+    deviceMemberId: posterMemberId,
+    name,
+  });
+
   const message = await postOpenChatMessage(eventId, {
     roomId,
     memberId: posterMemberId,

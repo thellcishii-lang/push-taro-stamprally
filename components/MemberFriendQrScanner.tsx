@@ -91,24 +91,34 @@ export function MemberFriendQrScanner({
   return (
     <div>
       {!scanning && (
-        <div
-          aria-hidden="true"
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={() => void startScanner()}
           style={{
             position: 'relative',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 10,
+            width: '100%',
             marginTop: 10,
-            height: 180,
+            height: 200,
             borderRadius: 14,
+            border: 'none',
             backgroundColor: '#101828',
             backgroundImage:
               'linear-gradient(rgba(255,255,255,0.055) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.055) 1px, transparent 1px)',
             backgroundSize: '26px 26px',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
             overflow: 'hidden',
+            cursor: disabled ? 'default' : 'pointer',
+            opacity: disabled ? 0.6 : 1,
+            padding: 0,
           }}
         >
-          <div
+          <span
+            aria-hidden="true"
             style={{
               width: 84,
               height: 84,
@@ -116,22 +126,26 @@ export function MemberFriendQrScanner({
               borderRadius: 10,
             }}
           />
-          <p
+          <span
             style={{
-              position: 'absolute',
-              left: 0,
-              right: 0,
-              bottom: 10,
+              fontSize: 15,
+              fontWeight: 800,
+              color: '#ffffff',
+            }}
+          >
+            📷 {uiText(locale, 'friendScanStart')}
+          </span>
+          <span
+            style={{
               fontSize: 12,
               color: 'rgba(255, 255, 255, 0.8)',
               textAlign: 'center',
-              margin: 0,
               padding: '0 16px',
             }}
           >
             {uiText(locale, 'friendScanHint')}
-          </p>
-        </div>
+          </span>
+        </button>
       )}
       <div
         id={READER_ID}
@@ -143,28 +157,7 @@ export function MemberFriendQrScanner({
           overflow: 'hidden',
         }}
       />
-      {!scanning ? (
-        <button
-          type="button"
-          disabled={disabled}
-          onClick={() => void startScanner()}
-          style={{
-            width: '100%',
-            marginTop: 12,
-            padding: '11px 12px',
-            borderRadius: 12,
-            border: 'none',
-            backgroundColor: '#19b8a6',
-            color: '#ffffff',
-            fontSize: 14,
-            fontWeight: 800,
-            cursor: disabled ? 'default' : 'pointer',
-            opacity: disabled ? 0.6 : 1,
-          }}
-        >
-          {uiText(locale, 'friendScanStart')}
-        </button>
-      ) : (
+      {scanning && (
         <button
           type="button"
           onClick={() => void stopScanner()}

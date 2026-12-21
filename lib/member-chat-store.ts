@@ -131,6 +131,30 @@ export async function findOrCreateMemberChatThread(input: {
   return created;
 }
 
+/**
+ * 名前変更を、自分のスレッドの名前の控えへ反映する
+ * （表示はポータルプロフィール優先だが、控えも古いままにしない）。
+ */
+export async function refreshMemberThreadNames(
+  memberId: string,
+  name: string,
+): Promise<void> {
+  if (!name) return;
+  const snap = await threadsRef()
+    .where('memberIds', 'array-contains', memberId)
+    .get();
+  await Promise.all(
+    snap.docs.map(async (doc) => {
+      const thread = parseMemberChatThread(doc.id, doc.data());
+      if (!thread || thread.names[memberId] === name) return;
+      await doc.ref.update({
+        names: { ...thread.names, [memberId]: name },
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+    }),
+  );
+}
+
 /** 自分が当事者のスレッド一覧（新しい順）。 */
 export async function listMemberChatThreadsForMember(
   myIdentityKey: string,

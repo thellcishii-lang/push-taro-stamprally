@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => ({
   getMemberFriendStates: vi.fn(),
   getMemberFriendAcceptRequestsMap: vi.fn(),
   listBlockedOtherMemberIds: vi.fn(),
+  resolveMemberDisplayNames: vi.fn(async () => new Map<string, string>()),
 }));
 
 vi.mock('@/lib/firebase-admin', () => ({ db: {} }));
@@ -44,6 +45,10 @@ vi.mock('@/lib/member-friend-store', () => ({
   getMemberFriendAcceptRequestsMap: mocks.getMemberFriendAcceptRequestsMap,
   getMemberFriendStates: mocks.getMemberFriendStates,
   listBlockedOtherMemberIds: mocks.listBlockedOtherMemberIds,
+}));
+vi.mock('@/lib/member-display-name', () => ({
+  recordMemberDisplayName: vi.fn(async () => {}),
+  resolveMemberDisplayNames: mocks.resolveMemberDisplayNames,
 }));
 
 import { GET } from './route';
@@ -105,6 +110,21 @@ beforeEach(() => {
 });
 
 describe('GET /api/events/[eventId]/chat/open/[roomId]', () => {
+  it('名前変更は過去の発言の表示名にも反映される', async () => {
+    mocks.resolveMemberDisplayNames.mockResolvedValue(
+      new Map([[B, '新しい名前']]),
+    );
+    const response = await GET(getRequest(), siteParams);
+    expect(response.status).toBe(200);
+    const data = await response.json();
+    const fromB = data.messages.find((m: { id: string }) => m.id === 'm-b');
+    expect(fromB.name).toBe('新しい名前');
+    expect(fromB.senderName).toBe('新しい名前');
+    // 正本に無い人は投稿時点の控えのまま
+    const fromC = data.messages.find((m: { id: string }) => m.id === 'm-c');
+    expect(fromC.name).toBe('m-cさん');
+  });
+
   it('ブロックした相手の発言は出さない', async () => {
     mocks.listBlockedOtherMemberIds.mockResolvedValue(new Set([B]));
     const response = await GET(getRequest(), siteParams);

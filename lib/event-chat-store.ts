@@ -102,6 +102,38 @@ export async function setChatProfileIconUrl(
   );
 }
 
+/** 参加者本人のチャット表示名を保存する（名前変更の反映用）。 */
+export async function setChatProfileName(
+  eventId: string,
+  memberId: string,
+  name: string,
+): Promise<void> {
+  await chatProfileRef(eventId, memberId).set(
+    { name, updatedAt: FieldValue.serverTimestamp() },
+    { merge: true },
+  );
+}
+
+/**
+ * 複数の参加者のチャット表示名をまとめて引く（表示時の名前解決用）。
+ * 戻り値は memberId → 名前の Map（未設定は入らない）。
+ */
+export async function getChatProfileNames(
+  eventId: string,
+  memberIds: string[],
+): Promise<Map<string, string>> {
+  const unique = [...new Set(memberIds.filter((id) => id))];
+  const result = new Map<string, string>();
+  await Promise.all(
+    unique.map(async (memberId) => {
+      const snap = await chatProfileRef(eventId, memberId).get();
+      const name = snap.exists ? snap.data()?.name : null;
+      if (typeof name === 'string' && name) result.set(memberId, name);
+    }),
+  );
+  return result;
+}
+
 function byRecency(a: ChatThread, b: ChatThread): number {
   return (
     b.lastMessageAt.localeCompare(a.lastMessageAt) ||

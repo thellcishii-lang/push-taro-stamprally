@@ -38,8 +38,8 @@ function ids(input: Partial<VisitorTileInput>): string[] {
 }
 
 describe('buildVisitorTiles', () => {
-  it('何も無い登録前は言語タイルだけ', () => {
-    expect(ids({})).toEqual(['language']);
+  it('何も無い登録前は言語と引き継ぎ・連携タイルだけ', () => {
+    expect(ids({})).toEqual(['language', 'link']);
   });
 
   it('登録前でも案内PDF・リンク・広告は出る', () => {
@@ -48,6 +48,7 @@ describe('buildVisitorTiles', () => {
       'links',
       'ads',
       'language',
+      'link',
     ]);
   });
 
@@ -61,7 +62,7 @@ describe('buildVisitorTiles', () => {
       loginBonusEnabled: true,
       admissionQrEnabled: true,
     };
-    expect(ids(data)).toEqual(['language']);
+    expect(ids(data)).toEqual(['language', 'link']);
     expect(ids({ ...data, memberVisible: true })).toEqual([
       'stamps',
       'my-coupons',
@@ -71,13 +72,14 @@ describe('buildVisitorTiles', () => {
       'login-bonus',
       'qr',
       'language',
+      'link',
     ]);
   });
 
   it('件数が0のセクションは出ない', () => {
     expect(
       ids({ memberVisible: true, hasStampCard: false, couponsCount: 0 }),
-    ).toEqual(['language']);
+    ).toEqual(['language', 'link']);
   });
 
   it('チャットタイルは登録前でも出るリンクタイルで未読バッジを持つ', () => {
@@ -86,7 +88,7 @@ describe('buildVisitorTiles', () => {
       chatVisible: true,
       chatUnreadCount: 3,
     });
-    expect(tiles.map((tile) => tile.id)).toEqual(['chat', 'language']);
+    expect(tiles.map((tile) => tile.id)).toEqual(['chat', 'language', 'link']);
     const chat = tiles.find((tile) => tile.id === 'chat');
     expect(chat?.kind).toBe('link');
     expect(chat?.href).toBe('/e/event-1/chat');
@@ -155,11 +157,12 @@ describe('buildVisitorTiles', () => {
       'ads',
       'qr',
       'language',
+      'link',
     ]);
   });
 
   it('ガチャタイルは有効な会員にだけプレゼントアイコンで出る', () => {
-    expect(ids({ gachaEnabled: true })).toEqual(['language']);
+    expect(ids({ gachaEnabled: true })).toEqual(['language', 'link']);
     const tiles = buildVisitorTiles({
       ...BASE,
       memberVisible: true,

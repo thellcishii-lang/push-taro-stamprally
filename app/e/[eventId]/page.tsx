@@ -1329,7 +1329,7 @@ export default function EventVisitorPage() {
     }
   };
 
-  // 「連携」: 共通ポータル（push-taro.com）へ進む。本人キーを付けた
+  // 共通ポータルへの入口（引き継ぎ・連携タイル内）: 本人キーを付けた
   // 遷移先 URL をサーバーから受け取ってから遷移する（ポータルを1つ
   // 作れば、全アプリの参加先が一気に入る）。受け取れない場合は素の
   // 入口へ進む（共通ポータル自体は開ける）。
@@ -2240,23 +2240,6 @@ export default function EventVisitorPage() {
             </p>
           </div>
         </div>
-        <a
-          href="https://push-taro.com/api/portal/session"
-          onClick={handlePortalLinkClick}
-          style={{
-            background: '#b45309',
-            color: '#fff',
-            borderRadius: 999,
-            padding: '7px 16px',
-            fontSize: 12.5,
-            fontWeight: 700,
-            textDecoration: 'none',
-            whiteSpace: 'nowrap',
-            marginTop: 4,
-          }}
-        >
-          {uiText(locale, 'portalLink')}
-        </a>
       </div>
 
       {/* 帯: 主行は参加者トップの表示名（主催者設定。未設定なら
@@ -2395,11 +2378,18 @@ export default function EventVisitorPage() {
               );
             })}
           </div>
-          {/* 機種変更にそなえる Authenticator 連携の入口。言語タイルは
-              登録前でも常時開けるため、新しい端末（未登録）でも引き継ぎの
-              入口に届く。連携は任意で、登録フローには干渉しない。SMS 認証
-              （電話番号キー）のプロジェクトは電話番号が本人キーのため
-              対象外。 */}
+        </div>
+      )}
+
+      {/* 引き継ぎ・連携タイルの展開先: Authenticator 連携の入口と
+          共通ポータルへの入口。タイルは登録前でも常時出るため、
+          新しい端末（未登録）でも引き継ぎの入口に届く。連携は任意で、
+          登録フローには干渉しない。SMS 認証（電話番号キー）の
+          プロジェクトは電話番号が本人キーのため Authenticator 連携は
+          対象外（ポータルへの入口だけ出す）。 */}
+      {openSection === 'link' && (
+        <div ref={openContentRef} style={{ scrollMarginTop: 12, marginTop: 12 }}>
+          {sectionCloseRow}
           {event.smsAuthEnabled !== true && (
             <VisitorAuthenticatorLink
               locale={locale}
@@ -2407,6 +2397,25 @@ export default function EventVisitorPage() {
               accent={VIOLET}
             />
           )}
+          <a
+            href="https://push-taro.com/api/portal/session"
+            onClick={handlePortalLinkClick}
+            style={{
+              display: 'block',
+              marginTop: 12,
+              padding: '12px 0',
+              textAlign: 'center',
+              borderRadius: 12,
+              backgroundColor: '#ffffff',
+              border: '1px solid rgba(76, 29, 149, 0.28)',
+              color: VIOLET,
+              fontSize: 14,
+              fontWeight: 700,
+              textDecoration: 'none',
+            }}
+          >
+            {uiText(locale, 'authPortalOpenButton')}
+          </a>
         </div>
       )}
 

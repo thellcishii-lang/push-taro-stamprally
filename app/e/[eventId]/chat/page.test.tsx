@@ -65,10 +65,16 @@ function jsonResponse(body: unknown) {
 
 beforeEach(() => {
   window.localStorage.clear();
+  let currentMyName = '自分の名前';
   vi.stubGlobal(
     'fetch',
-    vi.fn(async (input: unknown) => {
+    vi.fn(async (input: unknown, init?: RequestInit) => {
       const url = String(input);
+      if (url.includes('/chat/profile') && init?.method === 'PUT') {
+        const body = JSON.parse(String(init.body ?? '{}'));
+        if (typeof body.name === 'string') currentMyName = body.name;
+        return jsonResponse({ iconUrl: body.iconUrl ?? null, name: currentMyName });
+      }
       if (url.includes(`/api/events/${EVENT_ID}/chat`)) {
         return jsonResponse({
           visible: true,
@@ -129,6 +135,7 @@ beforeEach(() => {
           organizerComment: '',
           organizerIconUrl: null,
           myIconUrl: null,
+          myName: currentMyName,
           siteEnabled: false,
           blockedMembers: [],
         });
@@ -178,6 +185,56 @@ describe('チャット入口', () => {
     ).not.toBeNull();
     expect(container.textContent).toContain('Dさん');
 
+    await act(async () => root.unmount());
+  });
+
+  it('自分のアイコン・名前・設定ボタンが友達追加の帯より上に出る', async () => {
+    const { container, root } = await renderPage();
+    const text = container.textContent ?? '';
+    expect(text).toContain('自分の名前');
+    expect(text).toContain('設定');
+    expect(text.indexOf('自分の名前')).toBeLessThan(text.indexOf('友達追加'));
+    await act(async () => root.unmount());
+  });
+
+  it('設定で名前を変えて保存するとプロフィール保存 API へ送り、表示も変わる', async () => {
+    const { container, root } = await renderPage();
+    const gear = Array.from(container.querySelectorAll('button')).find((b) =>
+      (b.textContent ?? '').includes('設定'),
+    );
+    expect(gear).toBeDefined();
+    await act(async () => {
+      gear?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    const input = container.querySelector('input[type="text"]');
+    expect(input).not.toBeNull();
+    expect((input as HTMLInputElement).value).toBe('自分の名前');
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(
+        window.HTMLInputElement.prototype,
+        'value',
+      )?.set;
+      setter?.call(input, '新しい名前');
+      input?.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const save = Array.from(container.querySelectorAll('button')).find((b) =>
+      (b.textContent ?? '').includes('保存する'),
+    );
+    expect(save).toBeDefined();
+    await act(async () => {
+      save?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    const fetchMock = vi.mocked(globalThis.fetch);
+    const profileCall = fetchMock.mock.calls.find(([url]) =>
+      String(url).includes('/chat/profile'),
+    );
+    expect(profileCall).toBeDefined();
+    const body = JSON.parse(String(profileCall?.[1]?.body ?? '{}'));
+    expect(body.name).toBe('新しい名前');
+    expect(container.textContent).toContain('新しい名前');
     await act(async () => root.unmount());
   });
 });

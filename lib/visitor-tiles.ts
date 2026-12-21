@@ -27,7 +27,8 @@ export type VisitorTileId =
   | 'links'
   | 'ads'
   | 'qr'
-  | 'language';
+  | 'language'
+  | 'link';
 
 /** タイルの補助行の種類。文言の組み立ては画面側（言語辞書）が行う。 */
 export type VisitorTileMeta =
@@ -111,10 +112,12 @@ export interface VisitorTileInput {
  *
  * 並びは「日常の中心（スタンプ・クーポン・お知らせ）→ レビュー・
  * ログインボーナス・ガチャ → チャット → 案内（PDF・リンク・広告）→
- * 入場用QR → 言語」。言語タイルは常時出す（登録前でも言語を
- * 切り替えられるように）。案内PDF・主催者リンク・広告も登録前
- * から見える（従来の表示と同じ）。チャットは登録前でも入口を
- * 出す（公開のオープンチャットは登録前でも読めるため）。
+ * 入場用QR → 言語 → 引き継ぎ・連携」。言語タイルと
+ * 引き継ぎ・連携タイルは常時出す（登録前でも言語を切り替えられ、
+ * 新しい端末でも引き継ぎの入口に届くように）。案内PDF・
+ * 主催者リンク・広告も登録前から見える（従来の表示と同じ）。
+ * チャットは登録前でも入口を出す（公開のオープンチャットは
+ * 登録前でも読めるため）。
  */
 export function buildVisitorTiles(input: VisitorTileInput): VisitorTile[] {
   const tiles: VisitorTile[] = [];
@@ -245,6 +248,15 @@ export function buildVisitorTiles(input: VisitorTileInput): VisitorTile[] {
     kind: 'section',
     icon: '🌐',
     labelKey: 'language',
+    meta: { type: 'none' },
+  });
+  // 引き継ぎ・連携（Authenticator 連携と共通ポータルへの入口）。
+  // 言語タイルの中から分けて独立させた。登録前でも常時出す。
+  tiles.push({
+    id: 'link',
+    kind: 'section',
+    icon: '🔐',
+    labelKey: 'linkTileTitle',
     meta: { type: 'none' },
   });
   return tiles;

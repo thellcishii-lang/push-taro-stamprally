@@ -46,10 +46,13 @@ export function ChatIconPicker({
   fallbackEmoji,
   uploadImage,
   onSaveIcon,
+  deferSave,
 }: {
   locale: Locale;
   dict: ChatTextDict;
   tone: 'light' | 'dark';
+  /** 保存を外側の保存ボタンに委ねる場合 true（保存済み表示を出さない）。 */
+  deferSave?: boolean;
   /** 現在のアイコン画像 URL。未設定は null（既定の絵文字を出す）。 */
   iconUrl: string | null;
   /** アイコン未設定のときに丸の中に出す既定の絵文字。 */
@@ -70,8 +73,10 @@ export function ChatIconPicker({
     setMessage('');
     try {
       await onSaveIcon(next);
-      setMessageOk(true);
-      setMessage(dictText(dict, locale, 'chatIconSaved'));
+      if (!deferSave) {
+        setMessageOk(true);
+        setMessage(dictText(dict, locale, 'chatIconSaved'));
+      }
     } catch {
       setMessageOk(false);
       setMessage(dictText(dict, locale, 'chatIconFailed'));
@@ -89,8 +94,10 @@ export function ChatIconPicker({
       const optimized = await optimizeIconImage(file);
       const url = await uploadImage(optimized);
       await onSaveIcon(url);
-      setMessageOk(true);
-      setMessage(dictText(dict, locale, 'chatIconSaved'));
+      if (!deferSave) {
+        setMessageOk(true);
+        setMessage(dictText(dict, locale, 'chatIconSaved'));
+      }
     } catch {
       setMessageOk(false);
       setMessage(dictText(dict, locale, 'chatIconFailed'));
