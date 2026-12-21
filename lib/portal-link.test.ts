@@ -86,6 +86,7 @@ import {
   buildUnifiedPortalSessionUrl,
   buildUnifiedPortalTile,
   computeMemberBadgeCounts,
+  isPortalTileSnapshotFresh,
   isSameUnifiedPortalTile,
   listUnifiedPortalMemberIds,
   portalLinkSecret,
@@ -95,7 +96,7 @@ import {
   upsertUnifiedPortalTile,
   type UnifiedPortalTile,
 } from './portal-link';
-import type { EventConfig } from './event';
+import { jstDateString, type EventConfig } from './event';
 
 const ENV = { PORTAL_LINK_SECRET: 'test-secret' };
 
@@ -181,6 +182,35 @@ describe('buildUnifiedPortalTile / isSameUnifiedPortalTile', () => {
     );
     expect(isSameUnifiedPortalTile(null, TILE)).toBe(false);
     expect(isSameUnifiedPortalTile('x', TILE)).toBe(false);
+  });
+
+  it('isPortalTileSnapshotFresh は内容が同じでも送信日が今日でなければ false', () => {
+    expect(
+      isPortalTileSnapshotFresh(
+        { ...TILE, syncedDate: '2026-12-20' },
+        TILE,
+        '2026-12-21',
+      ),
+    ).toBe(false);
+    expect(
+      isPortalTileSnapshotFresh(
+        { ...TILE, syncedDate: '2026-12-21' },
+        TILE,
+        '2026-12-21',
+      ),
+    ).toBe(true);
+    // 旧控え（syncedDate なし）は送り直しになる
+    expect(isPortalTileSnapshotFresh({ ...TILE }, TILE, '2026-12-21')).toBe(
+      false,
+    );
+    // 内容が違えば送信日が今日でも false
+    expect(
+      isPortalTileSnapshotFresh(
+        { ...TILE, unreadCount: 9, syncedDate: '2026-12-21' },
+        TILE,
+        '2026-12-21',
+      ),
+    ).toBe(false);
   });
 });
 
@@ -309,6 +339,52 @@ describe('syncUnifiedPortalTile', () => {
     expect(calls).toHaveLength(1);
     const body = JSON.parse(String(calls[0].init?.body));
     expect(body.destination.couponCount).toBe(1);
+  });
+
+  it('内容が同じでも送信日が今日でなければ送り直し、控えの日を更新する', async () => {
+    const { impl, calls } = fakeFetch();
+    const todayJst = jstDateString(new Date());
+    const yesterdayJst = jstDateString(
+      new Date(Date.now() - 24 * 60 * 60 * 1000),
+    );
+    // 同期で組み立てられるタイルと同じ内容の控え（バッジは 0 / 0）
+    const sameTile = buildUnifiedPortalTile({
+      eventId: 'ev1',
+      name: EVENT.name,
+      iconUrl: EVENT.siteIconUrl ?? '',
+      themeColor: EVENT.themeColor,
+      unreadCount: 0,
+      couponCount: 0,
+    });
+    await syncUnifiedPortalTile({
+      eventId: 'ev1',
+      memberId: 'member-1',
+      event: EVENT,
+      subscriberData: {
+        lang: 'ja',
+        portalTileSnapshot: { ...sameTile, syncedDate: yesterdayJst },
+      },
+      deps: { fetchImpl: impl, env: ENV },
+    });
+    expect(calls).toHaveLength(1);
+    const snapshot = mocks.setCalls[0].data.portalTileSnapshot as Record<
+      string,
+      unknown
+    >;
+    expect(snapshot.syncedDate).toBe(todayJst);
+
+    // 今日の控えなら送らない
+    await syncUnifiedPortalTile({
+      eventId: 'ev1',
+      memberId: 'member-1',
+      event: EVENT,
+      subscriberData: {
+        lang: 'ja',
+        portalTileSnapshot: { ...sameTile, syncedDate: todayJst },
+      },
+      deps: { fetchImpl: impl, env: ENV },
+    });
+    expect(calls).toHaveLength(1);
   });
 
   it('未設定・未登録なら何もしない', async () => {
