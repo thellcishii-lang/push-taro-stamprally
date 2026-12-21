@@ -1462,6 +1462,42 @@ export const UI_TEXT = {
     zh: '图标已更改',
     ko: '아이콘을 변경했습니다',
   },
+  chatSettingsButton: {
+    ja: '設定',
+    en: 'Settings',
+    zh: '设置',
+    ko: '설정',
+  },
+  chatSettingsTitle: {
+    ja: '名前とアイコンの設定',
+    en: 'Name and icon settings',
+    zh: '名称与图标设置',
+    ko: '이름과 아이콘 설정',
+  },
+  chatSettingsSave: {
+    ja: '保存する',
+    en: 'Save',
+    zh: '保存',
+    ko: '저장하기',
+  },
+  chatSettingsSaved: {
+    ja: '保存しました',
+    en: 'Saved',
+    zh: '已保存',
+    ko: '저장했습니다',
+  },
+  chatSettingsFailed: {
+    ja: '保存に失敗しました',
+    en: 'Failed to save',
+    zh: '保存失败',
+    ko: '저장에 실패했습니다',
+  },
+  chatMyNameUnset: {
+    ja: '名前未設定',
+    en: 'No name set',
+    zh: '未设置名称',
+    ko: '이름 미설정',
+  },
   chatInquiryToOrganizer: {
     ja: '主催者への問い合わせ',
     en: 'Message the organizer',
@@ -1868,10 +1904,16 @@ export const UI_TEXT = {
   // 文案はすべて要確認（石井さんの確認待ち）。初詣・町おこしの文案をスタンプラリーの
   // 対象（スタンプ・特典・クーポン・ガチャ）に合わせて調整したもの。
   authTitle: {
-    ja: '🔐 機種変更にそなえる',
-    en: '🔐 Prepare for a new phone',
-    zh: '🔐 为更换手机做准备',
-    ko: '🔐 기기 변경에 대비하기',
+    ja: '🔐 引き継ぎ・連携',
+    en: '🔐 Transfer & link',
+    zh: '🔐 继承与关联',
+    ko: '🔐 이어받기·연동',
+  },
+  linkTileTitle: {
+    ja: '引き継ぎ・連携',
+    en: 'Transfer & link',
+    zh: '继承与关联',
+    ko: '이어받기·연동',
   },
   authIntroRegistered: {
     ja: 'もしも携帯が壊れたり、機種変更で、貯めたスタンプや特典、クーポンの記録が無くなるのを防ぎたい方は、認証アプリと連携してください。',
@@ -1935,10 +1977,10 @@ export const UI_TEXT = {
     ko: '공통 포털에서 연동하신 분은 포털의 복구 ID로도 이어받을 수 있습니다.',
   },
   authToggleLabel: {
-    ja: '引き継ぎ連携',
-    en: 'Carry-over link',
-    zh: '继承关联',
-    ko: '이어받기 연동',
+    ja: '引き継ぎ・連携',
+    en: 'Transfer & link',
+    zh: '继承与关联',
+    ko: '이어받기·연동',
   },
   authStatusOn: {
     ja: 'オン',
@@ -1964,11 +2006,35 @@ export const UI_TEXT = {
     zh: '恢复ID：{id}',
     ko: '복구 ID: {id}',
   },
+  authRecoveryIdKeepNote: {
+    ja: '復旧IDをコピーして大切に保管してください。これが無いと、復旧出来ません',
+    en: 'Copy your recovery ID and keep it safe. Without it, recovery is not possible.',
+    zh: '请复制恢复ID并妥善保管。没有它将无法恢复。',
+    ko: '복구 ID를 복사해 소중히 보관해 주세요. 이것이 없으면 복구할 수 없습니다.',
+  },
+  authSaveScreenshotNote: {
+    ja: 'スクリーンショットを撮るか、メモに保存してください。',
+    en: 'Take a screenshot or save it in a note.',
+    zh: '请截图保存，或记在备忘录中。',
+    ko: '스크린샷을 찍거나 메모에 저장해 주세요.',
+  },
+  authRecoveryNeedsBoth: {
+    ja: '引き継ぎには復旧IDと認証アプリの6桁コードの両方が必要です。両方を失くすと引き継げません（その場合は改めて登録してください）。',
+    en: 'Recovery needs both your recovery ID and the 6-digit code from your Authenticator app. If you lose both, recovery is not possible (please register again instead).',
+    zh: '继承需要恢复ID和身份验证器应用的6位代码两者。两者都丢失时无法继承（届时请重新注册）。',
+    ko: '이어받기에는 복구 ID와 인증 앱의 6자리 코드가 모두 필요합니다. 둘 다 잃으면 이어받을 수 없습니다(그 경우 다시 등록해 주세요).',
+  },
+  authAuthenticatorSyncNote: {
+    ja: '認証アプリのアカウント同期（バックアップ）をオンにしておくと、新しいスマホにもコードが引き継がれます。',
+    en: 'If account sync (backup) is on in your Authenticator app, your codes carry over to a new phone.',
+    zh: '开启身份验证器应用的账号同步（备份）后，代码也会继承到新手机。',
+    ko: '인증 앱의 계정 동기화(백업)를 켜 두면 새 휴대폰에도 코드가 이어집니다.',
+  },
   authModalTitle: {
-    ja: '🔐 引き継ぎ連携',
-    en: '🔐 Carry-over link',
-    zh: '🔐 继承关联',
-    ko: '🔐 이어받기 연동',
+    ja: '🔐 引き継ぎ・連携',
+    en: '🔐 Transfer & link',
+    zh: '🔐 继承与关联',
+    ko: '🔐 이어받기·연동',
   },
   authBranchFirst: {
     ja: '初めての方',
@@ -2001,10 +2067,28 @@ export const UI_TEXT = {
     ko: '닫기',
   },
   authLinkIntro: {
-    ja: '同じスマホの方は「Authenticatorアプリで開く」を押してください。アプリに登録されたら、この画面に戻って6桁のコードを入力します。別の端末でこの画面を見ている方はQRコードを読み取ってください。',
-    en: 'On this phone, tap "Open in Authenticator app". Once it is added there, come back to this screen and enter the 6-digit code. If you are viewing this screen on another device, scan the QR code instead.',
-    zh: '同一部手机请点击"在 Authenticator 应用中打开"。添加后返回此页面，输入6位代码。如果您在另一台设备上查看此页面，请扫描二维码。',
-    ko: '같은 휴대폰인 경우 "Authenticator 앱에서 열기"를 눌러 주세요. 앱에 등록되면 이 화면으로 돌아와 6자리 코드를 입력하세요. 다른 단말로 이 화면을 보고 있다면 QR 코드를 스캔하세요.',
+    ja: '「Authenticatorアプリで開く」を押してください。アプリに登録されたら、この画面に戻って6桁のコードを入力します。',
+    en: 'Tap "Open in Authenticator app". Once it is added there, come back to this screen and enter the 6-digit code.',
+    zh: '请点击"在 Authenticator 应用中打开"。添加后返回此页面，输入6位代码。',
+    ko: '"Authenticator 앱에서 열기"를 눌러 주세요. 앱에 등록되면 이 화면으로 돌아와 6자리 코드를 입력하세요.',
+  },
+  authStep1: {
+    ja: 'Authenticatorアプリを開く',
+    en: 'Open your Authenticator app',
+    zh: '打开 Authenticator 应用',
+    ko: 'Authenticator 앱을 열기',
+  },
+  authStep2: {
+    ja: '「セットアップキーを入力」で、下のキーを登録する',
+    en: 'Choose "Enter a setup key" and register the key below',
+    zh: '选择"输入设置密钥"，注册下方的密钥',
+    ko: '"설정 키 입력"을 선택해 아래 키를 등록하기',
+  },
+  authStep3: {
+    ja: 'アプリに出た6桁のコードをこの画面に入れる',
+    en: 'Enter the 6-digit code from the app on this screen',
+    zh: '把应用中显示的6位代码输入此页面',
+    ko: '앱에 표시된 6자리 코드를 이 화면에 입력하기',
   },
   authOpenAppButton: {
     ja: 'Authenticatorアプリで開く',
@@ -2017,6 +2101,12 @@ export const UI_TEXT = {
     en: 'If the app does not open, register with the setup key below.',
     zh: '如果应用没有打开，请用下方的设置密钥注册。',
     ko: '앱이 열리지 않으면 아래 설정 키로 등록해 주세요.',
+  },
+  authIosNote: {
+    ja: 'iPhoneでは「パスワード」アプリが開くことがあります。その場合は戻って、Authenticatorアプリで下のセットアップキーを入力してください（確実な方法です）。',
+    en: 'On iPhone, the Passwords app may open instead. If so, come back and enter the setup key below in your Authenticator app (the reliable way).',
+    zh: '在 iPhone 上可能会打开“密码”应用。此时请返回，在 Authenticator 应用中输入下方的设置密钥（这是可靠的方法）。',
+    ko: 'iPhone에서는 "암호" 앱이 열릴 수 있습니다. 그 경우 돌아와서 Authenticator 앱에 아래 설정 키를 입력해 주세요(확실한 방법입니다).',
   },
   authRecoveryIdCaption: {
     ja: '復旧ID（認証アプリの中にも表示されます）',
@@ -2073,10 +2163,10 @@ export const UI_TEXT = {
     ko: '준비 중...',
   },
   authQrFailed: {
-    ja: 'QRコードを用意できませんでした',
-    en: 'Could not prepare the QR code',
-    zh: '无法准备二维码',
-    ko: 'QR 코드를 준비하지 못했습니다',
+    ja: '連携の準備ができませんでした',
+    en: 'Could not prepare linking',
+    zh: '无法准备关联',
+    ko: '연동을 준비할 수 없었습니다',
   },
   authRecoverIntro: {
     ja: '以前の端末で連携した時に出た復旧IDと、Google Authenticator に今表示されている6桁のコードを入力してください。以前の情報が蘇ります。',
@@ -2103,10 +2193,16 @@ export const UI_TEXT = {
     ko: '6자리 코드',
   },
   authRecoverWarning: {
-    ja: '⚠️ 引き継ぐと、前の端末では今までの情報が使えなくなります。データはこの端末に移動します。プッシュ通知は、新しい端末で改めて登録すると届きます。',
-    en: '⚠️ After the carry-over, your previous phone can no longer use the information — the data moves to this phone. Push notifications will arrive once you register again on this phone.',
-    zh: '⚠️ 继承后，旧手机将无法再使用这些信息，数据会移动到这部手机。重新在这部手机上登记后即可接收推送通知。',
-    ko: '⚠️ 이어받으면 이전 단말에서는 지금까지의 정보를 사용할 수 없게 됩니다. 데이터는 이 단말로 이동합니다. 푸시 알림은 새 단말에서 다시 등록하면 도착합니다.',
+    ja: '⚠️ データはこの端末に移動します。プッシュ通知は、新しい端末で改めて登録すると届きます。',
+    en: '⚠️ The data moves to this phone. Push notifications will arrive once you register again on this phone.',
+    zh: '⚠️ 数据会移动到这部手机。重新在这部手机上登记后即可接收推送通知。',
+    ko: '⚠️ 데이터는 이 단말로 이동합니다. 푸시 알림은 새 단말에서 다시 등록하면 도착합니다.',
+  },
+  authRecoverMoveNote: {
+    ja: '引き継ぐと、前の端末では使えなくなります',
+    en: 'After recovery, your previous device will no longer work.',
+    zh: '继承后，之前的设备将无法再使用。',
+    ko: '이어받으면 이전 단말에서는 사용할 수 없게 됩니다.',
   },
   authRecoverButton: {
     ja: '引き継ぐ',

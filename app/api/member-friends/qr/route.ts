@@ -5,6 +5,7 @@
 import { NextResponse } from 'next/server';
 import { getEvent } from '@/lib/event-store';
 import { consumeMemberChatPostQuota } from '@/lib/member-chat-store';
+import { recordMemberDisplayName } from '@/lib/member-display-name';
 import {
   friendBodyError,
   friendDisplayName,
@@ -62,6 +63,12 @@ export async function POST(request: Request) {
       { status: 400 },
     );
   }
+  // 自分の名前は正本へ書き戻し、既存の友達・スレッドへも反映させる
+  await recordMemberDisplayName({
+    eventId: body.eventId,
+    memberId: auth.memberId,
+    name: friendDisplayName(body.name),
+  });
   const snapshot = await buildMemberFriendSnapshot({
     memberIds: [auth.memberId, otherMemberId],
     eventId: body.eventId,

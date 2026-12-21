@@ -39,6 +39,7 @@ import {
 import { resolveChatIdentity } from '@/lib/member-chat';
 import { listMemberChatThreadsForMember } from '@/lib/member-chat-store';
 import { buildMemberChatThreadView } from '@/lib/member-chat-view';
+import { resolveMemberDisplayNames } from '@/lib/member-display-name';
 import {
   ensureMemberFriendSettings,
   getMemberFriendSettings,
@@ -158,6 +159,17 @@ export async function GET(
 
   // 自分のチャットアイコン（アイコン変更欄の現在値表示用）
   const myIconUrl = await getChatProfileIconUrl(eventId, auth.memberId);
+  // 自分の表示名（設定画面の現在値表示用。正本で解決する。
+  // ポータル名は端末キー、チャットプロフィール名はプロジェクト側
+  // キーで持つため、両キーを引いて端末キー側を優先する）
+  const myDisplayNames = await resolveMemberDisplayNames(eventId, [
+    auth.memberId,
+    ...(identity ? [identity.identityKey] : []),
+  ]);
+  const myName =
+    (identity ? myDisplayNames.get(identity.identityKey) : undefined) ??
+    myDisplayNames.get(auth.memberId) ??
+    '';
 
   // 参加者同士のチャット（プロジェクトの外にあるスレッド）。
   // 友達の前提になる参加登録は、端末キーの購読者レコードで判定する
@@ -269,6 +281,7 @@ export async function GET(
     organizerComment: chat.organizerComment,
     organizerIconUrl: chat.organizerIconUrl,
     myIconUrl,
+    myName,
     // 特設サイトは常にある（本家配信）。ハブの特設サイト入口用。
     siteEnabled: true,
   });

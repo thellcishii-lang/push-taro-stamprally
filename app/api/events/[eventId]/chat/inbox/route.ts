@@ -9,6 +9,7 @@ import {
   getChatProfileIconUrls,
   listThreadsForOrganizer,
 } from '@/lib/event-chat-store';
+import { resolveMemberDisplayNames } from '@/lib/member-display-name';
 
 export const dynamic = 'force-dynamic';
 
@@ -29,6 +30,13 @@ export async function GET(
     exhibitors.map((e) => [e.id, e.chatIconUrl]),
   );
   // 参加者のチャットアイコンをスレッド表示用にまとめて引く
+  // 参加者の表示名は正本で解決し、名前変更が反映されるようにする
+  const memberDisplayNames = await resolveMemberDisplayNames(
+    eventId,
+    threads
+      .map((thread) => thread.memberId)
+      .filter((id): id is string => typeof id === 'string' && id !== ''),
+  );
   const memberIconUrls = await getChatProfileIconUrls(
     eventId,
     threads
@@ -42,7 +50,10 @@ export async function GET(
       // 表示名が無い参加者を行ごとに区別するため、受信箱にも載せる
       // （端末認証の ID で、個人情報ではない）。
       memberId: thread.memberId,
-      memberName: thread.memberName,
+      memberName:
+        (thread.memberId
+          ? memberDisplayNames.get(thread.memberId)
+          : undefined) || thread.memberName,
       memberIconUrl: thread.memberId
         ? (memberIconUrls.get(thread.memberId) ?? null)
         : null,

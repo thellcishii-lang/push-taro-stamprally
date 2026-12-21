@@ -89,6 +89,9 @@ vi.mock('@/lib/member-friend-view', () => ({
   buildMemberFriendBlockView: mocks.buildMemberFriendBlockView,
   buildMemberFriendView: mocks.buildMemberFriendView,
 }));
+vi.mock('@/lib/member-display-name', () => ({
+  resolveMemberDisplayNames: async () => new Map<string, string>(),
+}));
 
 import { GET } from './route';
 

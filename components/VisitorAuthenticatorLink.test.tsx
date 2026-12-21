@@ -30,10 +30,6 @@ vi.mock('@/lib/visitor-session', () => ({
   ensureVisitorUser: async () => fakeUser,
 }));
 
-vi.mock('qrcode.react', () => ({
-  QRCodeSVG: () => null,
-}));
-
 const fetchState = vi.hoisted(() => ({
   linked: false,
   recoveryId: null as string | null,
@@ -97,10 +93,9 @@ async function click(el: Element) {
 }
 
 describe('VisitorAuthenticatorLink', () => {
-  it('未連携ではトグルがオフで、引き継ぎ連携の入口が出る', async () => {
+  it('未連携ではトグルがオフで、引き継ぎ・連携の入口が出る', async () => {
     const { container, root } = await renderLink('registered');
-    expect(container.textContent).toContain('機種変更にそなえる');
-    expect(container.textContent).toContain('引き継ぎ連携');
+    expect(container.textContent).toContain('引き継ぎ・連携');
     const toggle = container.querySelector('button[role="switch"]');
     expect(toggle?.getAttribute('aria-checked')).toBe('false');
     await act(async () => root.unmount());
@@ -111,7 +106,7 @@ describe('VisitorAuthenticatorLink', () => {
     const toggle = container.querySelector('button[role="switch"]');
     await click(toggle as Element);
     expect(container.textContent).toContain('復旧ID');
-    expect(container.textContent).toContain('引き継ぐと、前の端末では');
+    expect(container.textContent).toContain('引き継ぐと、前の端末では使えなくなります');
     await act(async () => root.unmount());
   });
 
@@ -122,6 +117,8 @@ describe('VisitorAuthenticatorLink', () => {
     const toggle = container.querySelector('button[role="switch"]');
     expect(toggle?.getAttribute('aria-checked')).toBe('true');
     expect(container.textContent).toContain('復旧ID: 8KQ3Z-9W4MD');
+    expect(container.textContent).toContain('復旧IDをコピーして大切に保管してください。これが無いと、復旧出来ません');
+    expect(container.textContent).toContain('両方を失くすと引き継げません');
     await act(async () => root.unmount());
   });
   it('同じスマホ用に、otpauth ディープリンクとセットアップキーが出る', async () => {
@@ -139,9 +136,72 @@ describe('VisitorAuthenticatorLink', () => {
     expect(openAppLink).toBeTruthy();
     expect(openAppLink?.getAttribute('href')).toContain('secret=JBSWY3DPEHPK3PXP');
     expect(openAppLink?.textContent).toContain('Authenticatorアプリで開く');
+    expect(container.textContent).toContain('Authenticatorアプリを開く');
+    expect(container.textContent).toContain('アプリに出た6桁のコードをこの画面に入れる');
     expect(container.textContent).toContain('セットアップキー');
     expect(container.textContent).toContain('JBSW Y3DP EHPK 3PXP');
     expect(container.textContent).toContain('8KQ3Z-9W4MD');
+    await act(async () => root.unmount());
+  });
+
+  it('iPhoneではパスワードアプリへの注意とセットアップキー案内が出る', async () => {
+    const originalUa = navigator.userAgent;
+    Object.defineProperty(navigator, 'userAgent', {
+      value:
+        'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15',
+      configurable: true,
+    });
+    try {
+      const { container, root } = await renderLink('registered');
+      const toggle = container.querySelector('button[role="switch"]');
+      await click(toggle as Element);
+      for (let i = 0; i < 6; i++) {
+        await act(async () => {
+          await new Promise((r) => setTimeout(r, 0));
+        });
+      }
+      expect(container.textContent).toContain('「パスワード」アプリが開くことがあります');
+      expect(container.textContent).toContain('セットアップキー');
+      await act(async () => root.unmount());
+    } finally {
+      Object.defineProperty(navigator, 'userAgent', {
+        value: originalUa,
+        configurable: true,
+      });
+    }
+  });
+
+  it('連携完了では復旧IDの保存案内が大きく出る', async () => {
+    const { container, root } = await renderLink('registered');
+    const toggle = container.querySelector('button[role="switch"]');
+    await click(toggle as Element);
+    for (let i = 0; i < 6; i++) {
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 0));
+      });
+    }
+    const codeInput = container.querySelector(
+      'input[autocomplete="one-time-code"]',
+    ) as HTMLInputElement;
+    expect(codeInput).toBeTruthy();
+    const setter = Object.getOwnPropertyDescriptor(
+      window.HTMLInputElement.prototype,
+      'value',
+    )?.set;
+    await act(async () => {
+      setter?.call(codeInput, '123456');
+      codeInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const linkButton = [...container.querySelectorAll('button')].find(
+      (b) => b.textContent === '連携する',
+    );
+    expect(linkButton).toBeTruthy();
+    await click(linkButton as Element);
+    expect(container.textContent).toContain('復旧ID: 8KQ3Z-9W4MD');
+    expect(container.textContent).toContain(
+      '復旧IDをコピーして大切に保管してください。これが無いと、復旧出来ません',
+    );
+    expect(container.textContent).toContain('スクリーンショットを撮るか、メモに保存してください');
     await act(async () => root.unmount());
   });
 

@@ -7,6 +7,7 @@ import { getEvent } from '@/lib/event-store';
 import { consumeMemberChatPostQuota } from '@/lib/member-chat-store';
 import { SITE_OPEN_ROOM_ID } from '@/lib/event-chat';
 import { getOpenChatMessage } from '@/lib/event-chat-store';
+import { recordMemberDisplayName } from '@/lib/member-display-name';
 import {
   friendBodyError,
   friendDisplayName,
@@ -83,6 +84,12 @@ export async function POST(request: Request) {
       { status: 429 },
     );
   }
+  // 自分の名前は正本へ書き戻し、既存の友達・スレッドへも反映させる
+  await recordMemberDisplayName({
+    eventId: body.eventId,
+    memberId: auth.memberId,
+    name: friendDisplayName(body.name),
+  });
   const snapshot = await buildMemberFriendSnapshot({
     memberIds: [auth.memberId, message.memberId],
     eventId: body.eventId,

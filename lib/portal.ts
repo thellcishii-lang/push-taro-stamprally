@@ -154,6 +154,39 @@ export async function upsertPortalProfile(
   return profile;
 }
 
+/**
+ * プロフィールの名前だけを差し替える（チャットの名前入力からの
+ * 書き戻し用）。プロフィールが無い場合は作らない（ポータル作成は
+ * 本人の操作が前提）。更新したら true。
+ */
+export async function setPortalProfileName(
+  memberId: string,
+  name: string,
+): Promise<boolean> {
+  const ref = profileRef(memberId);
+  const snap = await ref.get();
+  if (!snap.exists) return false;
+  await ref.set(
+    { name, updatedAt: FieldValue.serverTimestamp() },
+    { merge: true },
+  );
+  return true;
+}
+
+/** 複数人のプロフィール名をまとめて引く（表示時の名前解決用）。 */
+export async function getPortalProfileNames(
+  memberIds: string[],
+): Promise<Map<string, string>> {
+  const result = new Map<string, string>();
+  await Promise.all(
+    [...new Set(memberIds.filter(Boolean))].map(async (memberId) => {
+      const profile = await getPortalProfile(memberId);
+      if (profile?.name) result.set(memberId, profile.name);
+    }),
+  );
+  return result;
+}
+
 /** 参加先ごとの通知オン・オフをプロフィールに記録する。 */
 export async function setPortalEventMuted(
   memberId: string,

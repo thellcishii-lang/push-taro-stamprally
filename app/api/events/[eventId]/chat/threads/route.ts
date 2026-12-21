@@ -19,6 +19,7 @@ import {
   isChatShopListed,
   listThreadsForMember,
 } from '@/lib/event-chat-store';
+import { recordMemberDisplayName } from '@/lib/member-display-name';
 
 export const dynamic = 'force-dynamic';
 
@@ -107,6 +108,13 @@ export async function POST(
       { status: 400 },
     );
   }
+
+  // 名前入力は正本へ書き戻し、友達一覧などへも反映させる
+  await recordMemberDisplayName({
+    eventId,
+    memberId: auth.memberId,
+    name: memberName,
+  });
 
   const pairType = body.pairType;
   if (pairType === 'member-organizer') {

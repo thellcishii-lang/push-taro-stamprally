@@ -77,6 +77,75 @@ function blockRef(memberIdA: string, memberIdB: string) {
   return blocksRef().doc(memberFriendBlockId(memberIdA, memberIdB));
 }
 
+/**
+ * 名前変更を、自分の友達関係・ブロックの名前の控えへ反映する
+ * （表示はポータルプロフィール優先だが、プロフィールが無い人の
+ * 控えも古いままにしないため）。
+ */
+export async function refreshMemberNameSnapshots(
+  memberId: string,
+  name: string,
+): Promise<void> {
+  if (!name) return;
+  const [friendships, blocks] = await Promise.all([
+    friendshipsRef().where('memberIds', 'array-contains', memberId).get(),
+    blocksRef().where('memberIds', 'array-contains', memberId).get(),
+  ]);
+  await Promise.all([
+    ...friendships.docs.map(async (doc) => {
+      const names = parseMemberFriendship(doc.id, doc.data())?.names ?? {};
+      if (names[memberId] === name) return;
+      await doc.ref.update({
+        names: { ...names, [memberId]: name },
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+    }),
+    ...blocks.docs.map(async (doc) => {
+      const names = parseMemberFriendBlock(doc.id, doc.data())?.names ?? {};
+      if (names[memberId] === name) return;
+      await doc.ref.update({
+        names: { ...names, [memberId]: name },
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+    }),
+  ]);
+}
+
+/**
+ * アイコン変更を、自分の友達関係・ブロックのアイコンの控えへ反映する
+ * （表示はポータルプロフィール優先だが、控えも古いままにしない）。
+ */
+export async function refreshMemberIconSnapshots(
+  memberId: string,
+  iconUrl: string | null,
+): Promise<void> {
+  const [friendships, blocks] = await Promise.all([
+    friendshipsRef().where('memberIds', 'array-contains', memberId).get(),
+    blocksRef().where('memberIds', 'array-contains', memberId).get(),
+  ]);
+  const apply = async (
+    doc: FirebaseFirestore.QueryDocumentSnapshot,
+    iconUrls: Record<string, string>,
+  ) => {
+    const next = { ...iconUrls };
+    if (iconUrl) next[memberId] = iconUrl;
+    else delete next[memberId];
+    if (next[memberId] === iconUrls[memberId]) return;
+    await doc.ref.update({
+      iconUrls: next,
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+  };
+  await Promise.all([
+    ...friendships.docs.map((doc) =>
+      apply(doc, parseMemberFriendship(doc.id, doc.data())?.iconUrls ?? {}),
+    ),
+    ...blocks.docs.map((doc) =>
+      apply(doc, parseMemberFriendBlock(doc.id, doc.data())?.iconUrls ?? {}),
+    ),
+  ]);
+}
+
 function mergeSnapshot(
   current: MemberFriendSnapshot,
   next: MemberFriendSnapshot,

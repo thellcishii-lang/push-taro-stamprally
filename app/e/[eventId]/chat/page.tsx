@@ -104,6 +104,7 @@ interface ChatSummary {
   organizerComment: string;
   organizerIconUrl: string | null;
   myIconUrl: string | null;
+  myName: string;
   siteEnabled: boolean;
 }
 
@@ -127,10 +128,16 @@ export default function ChatHomePage() {
   // 自分のチャットアイコン（サーバーのプロフィールが正。保存したら
   // ここも差し替えて、定期再取得までは新しいアイコンを見せる）
   const [myIconUrl, setMyIconUrl] = useState<string | null>(null);
+  // 自分の表示名（サーバーの正本が正。設定画面で変えたらここも差し替える）
+  const [myName, setMyName] = useState('');
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsName, setSettingsName] = useState('');
+  const [settingsIconUrl, setSettingsIconUrl] = useState<string | null>(null);
+  const [settingsBusy, setSettingsBusy] = useState(false);
+  const [settingsMessage, setSettingsMessage] = useState('');
   // iframe の中で開かれた場合は、特設サイト入口を通常遷移にして
   // iframe の入れ子を作らない（lib/site-viewer.ts 参照）
   const embedded = useEmbeddedView();
-  const nameRef = useRef<HTMLInputElement>(null);
   const pendingFriendHandledRef = useRef(false);
 
   useEffect(() => {
@@ -185,7 +192,10 @@ export default function ChatHomePage() {
   }, [summary]);
 
   useEffect(() => {
-    if (summary) setMyIconUrl(summary.myIconUrl ?? null);
+    if (summary) {
+      setMyIconUrl(summary.myIconUrl ?? null);
+      setMyName(summary.myName ?? '');
+    }
   }, [summary]);
 
   const uploadIconImage = async (file: File): Promise<string> => {
@@ -205,19 +215,50 @@ export default function ChatHomePage() {
     return data.url as string;
   };
 
-  const saveMyIcon = async (iconUrl: string | null): Promise<void> => {
-    if (!user) throw new Error('not signed in');
-    const idToken = await user.getIdToken();
-    const res = await fetch(`/api/events/${eventId}/chat/profile`, {
-      method: 'PUT',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${idToken}`,
-      },
-      body: JSON.stringify({ iconUrl }),
-    });
-    if (!res.ok) throw new Error('save failed');
-    setMyIconUrl(iconUrl);
+  // 設定画面を開く（現在値を初期値にする）
+  const openSettings = () => {
+    setSettingsName(myName);
+    setSettingsIconUrl(myIconUrl);
+    setSettingsMessage('');
+    setSettingsOpen(true);
+  };
+
+  // 設定の保存: 名前とアイコンをまとめて保存し、画面の表示も差し替える
+  const saveSettings = async (): Promise<void> => {
+    if (!user || settingsBusy) return;
+    setSettingsBusy(true);
+    setSettingsMessage('');
+    try {
+      const idToken = await user.getIdToken();
+      const res = await fetch(`/api/events/${eventId}/chat/profile`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({
+          iconUrl: settingsIconUrl,
+          name: settingsName.trim(),
+        }),
+      });
+      if (!res.ok) throw new Error('save failed');
+      setMyIconUrl(settingsIconUrl);
+      setMyName(settingsName.trim());
+      try {
+        window.localStorage.setItem(
+          `event-chat-name:${eventId}`,
+          settingsName.trim(),
+        );
+      } catch {
+        // 保存できなくても続行する
+      }
+      setSettingsMessage(uiText(locale, 'chatSettingsSaved'));
+      await load();
+    } catch {
+      setSettingsMessage(uiText(locale, 'chatSettingsFailed'));
+    } finally {
+      setSettingsBusy(false);
+    }
   };
 
   const friendApi = async (
@@ -315,7 +356,7 @@ export default function ChatHomePage() {
         body: JSON.stringify({
           pairType: input.pairType,
           exhibitorId: input.exhibitorId,
-          name: nameRef.current?.value ?? '',
+          name: myName,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -583,6 +624,80 @@ export default function ChatHomePage() {
 
       {summary !== null && (
         <>
+          {/* 自分のアイコン＋名前＋設定ボタン（友達追加の上） */}
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 10,
+              marginTop: 16,
+            }}
+          >
+            <span
+              aria-hidden
+              style={{
+                flexShrink: 0,
+                width: 44,
+                height: 44,
+                borderRadius: '50%',
+                backgroundColor: '#262626',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontSize: 21,
+                overflow: 'hidden',
+              }}
+            >
+              {myIconUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={myIconUrl}
+                  alt=""
+                  style={{
+                    width: '100%',
+                    height: '100%',
+                    objectFit: 'cover',
+                    display: 'block',
+                  }}
+                />
+              ) : (
+                '👤'
+              )}
+            </span>
+            <span
+              style={{
+                flex: 1,
+                minWidth: 0,
+                fontSize: 15,
+                fontWeight: 700,
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {myName || uiText(locale, 'chatMyNameUnset')}
+            </span>
+            <button
+              type="button"
+              onClick={openSettings}
+              aria-label={uiText(locale, 'chatSettingsButton')}
+              style={{
+                flexShrink: 0,
+                padding: '7px 12px',
+                fontSize: 13,
+                fontWeight: 700,
+                borderRadius: 999,
+                border: '1px solid #404040',
+                backgroundColor: '#171717',
+                color: '#f5f5f5',
+                cursor: 'pointer',
+                boxShadow: '0 3px 10px rgba(0, 0, 0, 0.40)',
+              }}
+            >
+              ⚙️ {uiText(locale, 'chatSettingsButton')}
+            </button>
+          </div>
+
           <MemberFriendAddBand
             locale={locale}
             eventId={eventId}
@@ -598,49 +713,6 @@ export default function ChatHomePage() {
 
       {summary !== null && rows.length > 0 && (
         <>
-          <label
-            style={{
-              display: 'block',
-              fontSize: 12.5,
-              color: '#a3a3a3',
-              marginTop: 14,
-            }}
-          >
-            {uiText(locale, 'chatNamePlaceholder')}
-            <input
-              ref={nameRef}
-              type="text"
-              maxLength={20}
-              style={{
-                display: 'block',
-                width: '100%',
-                marginTop: 6,
-                padding: '9px 10px',
-                fontSize: 14,
-                borderRadius: 12,
-                border: '1px solid #404040',
-                backgroundColor: '#171717',
-                color: '#f5f5f5',
-                boxSizing: 'border-box',
-                boxShadow: '0 3px 10px rgba(0, 0, 0, 0.35)',
-              }}
-            />
-          </label>
-
-          {summary.registered && (
-            <div style={{ marginTop: 12 }}>
-              <ChatIconPicker
-                locale={locale}
-                dict="ui"
-                tone="dark"
-                iconUrl={myIconUrl}
-                fallbackEmoji="👤"
-                uploadImage={uploadIconImage}
-                onSaveIcon={saveMyIcon}
-              />
-            </div>
-          )}
-
           <div style={{ marginTop: 10 }}>
             {rows.map((row) => {
               const href = rowHref(row, summary);
@@ -799,6 +871,142 @@ export default function ChatHomePage() {
             </p>
           )}
         </>
+      )}
+
+      {settingsOpen && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(0, 0, 0, 0.7)',
+            zIndex: 100,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 20,
+          }}
+          onClick={() => setSettingsOpen(false)}
+        >
+          <div
+            style={{
+              backgroundColor: '#171717',
+              borderRadius: 24,
+              padding: 24,
+              maxWidth: 380,
+              width: '100%',
+              boxShadow: '0 20px 50px rgba(0, 0, 0, 0.5)',
+              maxHeight: '90vh',
+              overflowY: 'auto',
+              boxSizing: 'border-box',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3
+              style={{
+                fontWeight: 800,
+                fontSize: 16,
+                margin: '0 0 16px',
+                textAlign: 'center',
+                color: '#f5f5f5',
+              }}
+            >
+              {uiText(locale, 'chatSettingsTitle')}
+            </h3>
+
+            <ChatIconPicker
+              locale={locale}
+              dict="ui"
+              tone="dark"
+              iconUrl={settingsIconUrl}
+              fallbackEmoji="👤"
+              uploadImage={uploadIconImage}
+              deferSave
+              onSaveIcon={async (iconUrl) => {
+                setSettingsIconUrl(iconUrl);
+              }}
+            />
+
+            <label
+              style={{
+                display: 'block',
+                fontSize: 12.5,
+                color: '#a3a3a3',
+                marginTop: 16,
+              }}
+            >
+              {uiText(locale, 'chatNamePlaceholder')}
+              <input
+                type="text"
+                value={settingsName}
+                maxLength={20}
+                onChange={(e) => setSettingsName(e.target.value)}
+                style={{
+                  display: 'block',
+                  width: '100%',
+                  marginTop: 6,
+                  padding: '9px 10px',
+                  fontSize: 14,
+                  borderRadius: 12,
+                  border: '1px solid #404040',
+                  backgroundColor: '#0a0a0a',
+                  color: '#f5f5f5',
+                  boxSizing: 'border-box',
+                }}
+              />
+            </label>
+
+            {settingsMessage && (
+              <p
+                style={{
+                  fontSize: 13,
+                  color: '#7dd3c8',
+                  marginTop: 12,
+                  textAlign: 'center',
+                }}
+              >
+                {settingsMessage}
+              </p>
+            )}
+
+            <button
+              type="button"
+              disabled={settingsBusy}
+              onClick={() => void saveSettings()}
+              style={{
+                width: '100%',
+                marginTop: 16,
+                padding: '12px 0',
+                borderRadius: 12,
+                border: 'none',
+                backgroundColor: settingsBusy ? '#404040' : '#19b8a6',
+                color: '#ffffff',
+                fontSize: 14,
+                fontWeight: 800,
+                cursor: settingsBusy ? 'default' : 'pointer',
+              }}
+            >
+              {uiText(locale, 'chatSettingsSave')}
+            </button>
+            <button
+              type="button"
+              onClick={() => setSettingsOpen(false)}
+              style={{
+                width: '100%',
+                marginTop: 10,
+                padding: '11px 0',
+                borderRadius: 12,
+                border: '1px solid #404040',
+                backgroundColor: '#262626',
+                color: '#f5f5f5',
+                fontSize: 14,
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              {uiText(locale, 'authCancel')}
+            </button>
+          </div>
+        </div>
       )}
 
       {siteOpen && (
