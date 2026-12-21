@@ -18,8 +18,12 @@
 // 送信タイミングは「参加登録のとき」と「プロジェクトのトップを開いた
 // とき（登録状態確認）」に絞り、購読者レコードに控えた前回送信分
 // （portalTileSnapshot）と変わったときだけ送る（毎回は送らない）。
+// 控えには最後に送信できた日（JST）も残し、内容が同じでも日が
+// 変われば送り直す（1日1回）。ポータル側で会員の付け替え等が起きて
+// タイルが移っていない場合でも、翌日に本人の画面を開いた時点で
+// タイルが戻るようにするため。
 import { db } from './firebase-admin';
-import { EVENT_SUBCOLLECTIONS, type EventConfig } from './event';
+import { EVENT_SUBCOLLECTIONS, jstDateString, type EventConfig } from './event';
 import { eventVisitorUrl } from './app-origin';
 import { HONKE_BASE_URL } from './special-site';
 import { resolveLocale } from './i18n';
@@ -115,6 +119,21 @@ export function isSameUnifiedPortalTile(
     s.unreadCount === tile.unreadCount &&
     s.couponCount === tile.couponCount
   );
+}
+
+/**
+ * 控えが「今日すでに送れている」状態かどうか（純粋関数）。
+ * 内容が同じでも、控えの送信日（JST）が今日でなければ送り直す。
+ * 送信日を持たない旧控えも送り直しになる。
+ */
+export function isPortalTileSnapshotFresh(
+  snapshot: unknown,
+  tile: UnifiedPortalTile,
+  todayJst: string,
+): boolean {
+  if (!isSameUnifiedPortalTile(snapshot, tile)) return false;
+  const s = snapshot as Record<string, unknown>;
+  return s.syncedDate === todayJst;
 }
 
 /** 登録 API への POST 本体。成功したら true。失敗は飲み込んで false。 */
@@ -217,9 +236,10 @@ export async function computeMemberBadgeCounts(
 
 /**
  * 本人のタイルを共通ポータルへ同期する（参加登録時・トップ表示時）。
- * 購読者レコードの控え（portalTileSnapshot）と変わっていなければ送らない。
- * 送信できたら控えを更新する。連携が未設定・未登録・失敗のときは何も
- * 起きない（呼び出し側の処理は止めない）。
+ * 購読者レコードの控え（portalTileSnapshot）と変わっておらず、今日
+ * すでに送れている場合は送らない。内容が同じでも日が変われば
+ * 送り直す。送信できたら控えを更新する。連携が未設定・未登録・
+ * 失敗のときは何も起きない（呼び出し側の処理は止めない）。
  */
 export async function syncUnifiedPortalTile(input: {
   eventId: string;
@@ -246,7 +266,14 @@ export async function syncUnifiedPortalTile(input: {
       unreadCount: counts.unreadCount,
       couponCount: counts.couponCount,
     });
-    if (isSameUnifiedPortalTile(subscriberData[PORTAL_TILE_SNAPSHOT_FIELD], tile)) {
+    const todayJst = jstDateString(new Date());
+    if (
+      isPortalTileSnapshotFresh(
+        subscriberData[PORTAL_TILE_SNAPSHOT_FIELD],
+        tile,
+        todayJst,
+      )
+    ) {
       return;
     }
     const sent = await upsertUnifiedPortalTile(memberId, tile, input.deps);
@@ -257,7 +284,9 @@ export async function syncUnifiedPortalTile(input: {
       .collection(EVENT_SUBCOLLECTIONS.subscribers)
       .doc(memberId)
       .set(
-        { [PORTAL_TILE_SNAPSHOT_FIELD]: { ...tile } },
+        {
+          [PORTAL_TILE_SNAPSHOT_FIELD]: { ...tile, syncedDate: todayJst },
+        },
         { merge: true },
       );
   } catch (error) {
