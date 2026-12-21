@@ -1,5 +1,8 @@
 // app/api/ai/v1/events/[eventId]/advertisers/[exhibitorId]/route.ts
-// AI編集: 広告主1件の変更（名前・メール・広告主ページ・広告の申請）。
+// AI編集: 広告主1件の変更（名前・メール・広告主ページ・LP風ページの
+// スロット・広告の申請）。pageStyle を 'lp' にする（結果として 'lp'
+// になる）ときは、LP必須スロットがそろっていないと 400 で断る
+// （不足は lpMissing）。
 // 広告の内容は「申請中（pending）」として保存され、掲載は主催者の
 // 承認後（approve は確認必須の別エンドポイント）。
 import { NextResponse } from 'next/server';
@@ -7,6 +10,10 @@ import { db } from '@/lib/firebase-admin';
 import { requireAiEditKey } from '@/lib/event-auth';
 import { getExhibitor } from '@/lib/event-coupon';
 import { validateAdvertiserPageInput } from '@/lib/event-advertiser';
+import {
+  missingLpSlots,
+  normalizeLpPageInput,
+} from '@/lib/event-lp-page';
 import {
   isAdsActionAllowed,
   resolveAdsOptionEnabled,
@@ -64,7 +71,11 @@ export async function PUT(
       }
       changes.push('広告主情報');
     }
-    if (body.advertiserPage !== undefined || body.pageStyle !== undefined) {
+    if (
+      body.advertiserPage !== undefined ||
+      body.pageStyle !== undefined ||
+      body.lpPage !== undefined
+    ) {
       const pageInput =
         body.advertiserPage !== undefined &&
         typeof body.advertiserPage === 'object' &&
@@ -80,12 +91,49 @@ export async function PUT(
       if (!validation.ok) {
         return NextResponse.json({ error: validation.error }, { status: 400 });
       }
+      // LP風ページ: 結果として 'lp' になるときは必須スロットの不足で断る
+      let nextLpPage = exhibitor.lpPage;
+      if (body.lpPage !== undefined) {
+        try {
+          nextLpPage = normalizeLpPageInput(body.lpPage, 'advertiser');
+        } catch (error) {
+          return NextResponse.json(
+            {
+              error:
+                error instanceof Error
+                  ? error.message
+                  : 'LPページの形式が不正です',
+            },
+            { status: 400 },
+          );
+        }
+      }
+      // lpPage だけの送信では見せ方を変えない（既存の pageStyle を維持）
+      const nextPageStyle =
+        body.pageStyle === undefined && body.advertiserPage === undefined
+          ? exhibitor.pageStyle
+          : validation.pageStyle;
+      if (nextPageStyle === 'lp') {
+        const missing = missingLpSlots(nextLpPage, 'advertiser', {
+          url: validation.value.linkUrl,
+        });
+        if (missing.length > 0) {
+          return NextResponse.json(
+            {
+              error: `LP風ページの必須項目が不足しています: ${missing.join('、')}。不足分を広告主の人に確認してから、そろえて送り直してください。`,
+              lpMissing: missing,
+            },
+            { status: 400 },
+          );
+        }
+      }
       const saved = await saveAdvertiserPage(
         db,
         eventId,
         exhibitorId,
         validation.value,
-        validation.pageStyle,
+        nextPageStyle,
+        body.lpPage !== undefined ? nextLpPage : undefined,
       );
       if (!saved.ok) {
         return NextResponse.json(
@@ -135,7 +183,7 @@ export async function PUT(
       return NextResponse.json(
         {
           error:
-            '変更項目がありません。name / email / advertiserPage / pageStyle / ad のいずれかを送ってください。',
+            '変更項目がありません。name / email / advertiserPage / pageStyle / lpPage / ad のいずれかを送ってください。',
         },
         { status: 400 },
       );

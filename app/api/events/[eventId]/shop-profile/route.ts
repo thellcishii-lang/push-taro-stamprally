@@ -11,6 +11,11 @@ import {
   updateShopProfile,
   validateShopProfileInput,
 } from '@/lib/event-shop';
+import { updateExhibitorLpPage } from '@/lib/event-coupon';
+import {
+  missingLpSlots,
+  normalizeLpPageInput,
+} from '@/lib/event-lp-page';
 
 export const dynamic = 'force-dynamic';
 
@@ -25,6 +30,8 @@ export async function GET(
   const profile = await getShopProfile(db, eventId, guard.exhibitor.id);
   return NextResponse.json({
     profile,
+    lpPage: guard.exhibitor.lpPage,
+    pageStyle: guard.exhibitor.pageStyle,
     exhibitor: { id: guard.exhibitor.id, name: guard.exhibitor.name },
   });
 }
@@ -58,6 +65,64 @@ export async function PUT(
     return NextResponse.json({ error: validation.error }, { status: 400 });
   }
 
+  // LP風ページ（pageStyle / lpPage）はプロフィールと一緒に送れる。
+  // 結果として 'lp' になるときは必須スロットの不足で断る。
+  // チェックポイント（spot）はLPページを持たない。
+  const record =
+    body && typeof body === 'object' && !Array.isArray(body)
+      ? (body as Record<string, unknown>)
+      : {};
+  const wantsLpChange =
+    record.lpPage !== undefined || record.pageStyle !== undefined;
+  if (wantsLpChange && guard.exhibitor.kind === 'spot') {
+    return NextResponse.json(
+      { error: 'チェックポイントはLP風ページを持ちません' },
+      { status: 400 },
+    );
+  }
+  let nextLpPage = guard.exhibitor.lpPage;
+  let nextPageStyle = guard.exhibitor.pageStyle;
+  if (wantsLpChange) {
+    if (
+      record.pageStyle !== undefined &&
+      record.pageStyle !== 'basic' &&
+      record.pageStyle !== 'lp'
+    ) {
+      return NextResponse.json(
+        { error: 'pageStyle は basic か lp のどちらかで送ってください' },
+        { status: 400 },
+      );
+    }
+    try {
+      if (record.lpPage !== undefined) {
+        nextLpPage = normalizeLpPageInput(record.lpPage, 'shop');
+      }
+    } catch (error) {
+      return NextResponse.json(
+        {
+          error:
+            error instanceof Error ? error.message : 'LPページの形式が不正です',
+        },
+        { status: 400 },
+      );
+    }
+    if (record.pageStyle !== undefined) {
+      nextPageStyle = record.pageStyle as 'basic' | 'lp';
+    }
+    if (nextPageStyle === 'lp') {
+      const missing = missingLpSlots(nextLpPage, 'shop');
+      if (missing.length > 0) {
+        return NextResponse.json(
+          {
+            error: `LP風ページの必須項目が不足しています: ${missing.join('、')}`,
+            lpMissing: missing,
+          },
+          { status: 400 },
+        );
+      }
+    }
+  }
+
   const result = await updateShopProfile(
     db,
     eventId,
@@ -70,5 +135,17 @@ export async function PUT(
       { status: result.status },
     );
   }
-  return NextResponse.json({ profile: result.profile });
+  if (wantsLpChange) {
+    await updateExhibitorLpPage(
+      eventId,
+      guard.exhibitor.id,
+      nextLpPage,
+      nextPageStyle,
+    );
+  }
+  return NextResponse.json({
+    profile: result.profile,
+    lpPage: nextLpPage,
+    pageStyle: nextPageStyle,
+  });
 }

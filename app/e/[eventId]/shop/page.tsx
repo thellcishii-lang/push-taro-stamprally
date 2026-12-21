@@ -33,6 +33,11 @@ import {
   specialSiteUrl,
 } from '@/lib/special-site';
 import { LpReveal } from '@/components/AdvertiserViews';
+import ShopLpPageView from '@/components/ShopLpPageView';
+import {
+  hasShopLpContent,
+  type ExhibitorLpPage,
+} from '@/lib/event-lp-page';
 import { themeCssVars } from '@/lib/theme-color';
 import PasswordInput from '@/components/PasswordInput';
 import PoweredByFooter from '@/components/PoweredByFooter';
@@ -306,6 +311,8 @@ export default function ExhibitorShopPage() {
   const [exhibitor, setExhibitor] = useState<Exhibitor | null>(null);
   const [exhibitorError, setExhibitorError] = useState('');
   const [profile, setProfile] = useState<ShopProfile>(EMPTY_PROFILE);
+  const [shopLpPage, setShopLpPage] = useState<ExhibitorLpPage | null>(null);
+  const [shopPageStyle, setShopPageStyle] = useState<'basic' | 'lp'>('basic');
   const [placement, setPlacement] = useState<TopPlacementState | null>(null);
   const [placementBusy, setPlacementBusy] = useState(false);
   const [placementMessage, setPlacementMessage] = useState('');
@@ -443,6 +450,8 @@ export default function ExhibitorShopPage() {
         if (!isAdvertiserAccount) {
           const data = await callApi(`/api/events/${eventId}/shop-profile`);
           if (data.profile) setProfile({ ...EMPTY_PROFILE, ...data.profile });
+          setShopLpPage((data.lpPage as ExhibitorLpPage | null) ?? null);
+          setShopPageStyle(data.pageStyle === 'lp' ? 'lp' : 'basic');
           // トップ掲載の状態は取れなくても画面は出す（カードを出さないだけ）
           try {
             const placementData = await callApi(
@@ -1410,6 +1419,33 @@ export default function ExhibitorShopPage() {
                   .map((link) => `${link.label}: ${link.url}`)
                   .join('\n')}
               />
+            )}
+            {shopPageStyle === 'lp' && hasShopLpContent(shopLpPage) && (
+              <div style={{ marginTop: 16 }}>
+                <ShopLpPageView
+                  eventId={eventId}
+                  locale={locale}
+                  eventName={eventName}
+                  shop={{
+                    exhibitorId: exhibitor.id,
+                    name: exhibitor.name,
+                    kind: 'shop',
+                    checkpointNumber: null,
+                    profile,
+                    lpPage: shopLpPage,
+                    pageStyle: shopPageStyle,
+                    topFeatured: false,
+                  }}
+                  coupons={(shopCoupons?.coupons ?? [])
+                    .filter((coupon) => coupon.active)
+                    .map((coupon) => ({
+                      id: coupon.id,
+                      title: coupon.title,
+                      description: coupon.description,
+                    }))}
+                  preview
+                />
+              </div>
             )}
             <label
               style={{

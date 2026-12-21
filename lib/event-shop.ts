@@ -19,6 +19,8 @@ import {
 } from './event-coupon';
 import { isHttpsUrl, parseTopPlacementPrice } from './event';
 import { geocodeAddress, type GeoPoint, type GeocodeFn } from './geocode';
+import { parseLpPage, type ExhibitorLpPage } from './event-lp-page';
+import { parseAdvertiserPageStyle } from './event-advertiser';
 
 export const SHOP_PROFILE_PHOTO_MAX_COUNT = 3;
 
@@ -130,6 +132,10 @@ export interface PublicShop {
   /** チェックポイント番号（未設定は null）。順番モードや表示順の案内に使う */
   checkpointNumber: number | null;
   profile: ShopProfile;
+  /** LP風ページのスロット（未設定は null）。特設サイト・公開ページが描画に使う。スポットは常に null */
+  lpPage: ExhibitorLpPage | null;
+  /** ページの見せ方。'lp' = LP風 */
+  pageStyle: 'basic' | 'lp';
   /**
    * 特設サイトのトップ掲載（先頭5枠）の対象かどうか（算出済みの真偽値。
    * 本家はこの値だけを見ればよい）。
@@ -327,6 +333,7 @@ export function toPublicShop(
   rawProfile: unknown,
   topFeatured?: unknown,
   checkpoint?: { kind?: ExhibitorKind; checkpointNumber?: number | null },
+  lp?: { lpPage?: unknown; pageStyle?: unknown },
 ): PublicShop {
   const profile = parseShopProfile(rawProfile);
   if (!profile.displayName) profile.displayName = exhibitor.name;
@@ -337,6 +344,11 @@ export function toPublicShop(
     kind: checkpoint?.kind ?? 'shop',
     checkpointNumber: checkpoint?.checkpointNumber ?? null,
     profile,
+    lpPage:
+      (checkpoint?.kind ?? 'shop') === 'spot'
+        ? null
+        : parseLpPage(lp?.lpPage, 'shop'),
+    pageStyle: parseAdvertiserPageStyle(lp?.pageStyle),
     topFeatured: topFeatured === true,
   };
 }
@@ -797,6 +809,7 @@ export async function listPublicShops(
           kind: parseExhibitorKind(doc.data().kind),
           checkpointNumber: parseCheckpointNumber(doc.data().checkpointNumber),
         },
+        { lpPage: doc.data().lpPage, pageStyle: doc.data().pageStyle },
       ),
       billingSuspended: doc.data().billingSuspended,
     }))

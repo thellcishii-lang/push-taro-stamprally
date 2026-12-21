@@ -33,6 +33,20 @@ describe('buildAiEditGuide', () => {
     expect(guide).toContain('申し込み');
   });
 
+  it('LP風ページのスロットの章があり、必須項目とゲートが書かれている', () => {
+    const guide = buildAiEditGuide('https://example.com');
+    expect(guide).toContain('LP風ページのスロット（lpPage）');
+    expect(guide).toContain('lpMissing');
+    expect(guide).toContain('メニュー');
+    expect(guide).toContain('営業時間');
+    expect(guide).toContain('お店の場所');
+    expect(guide).toContain('料金プラン');
+    expect(guide).toContain('推測で作らず');
+    expect(guide).toContain('本人がベーシックとLP風のどちらを望むか確認');
+    expect(guide).toContain('主写真');
+    expect(guide).toContain('チェックポイント（spot）はLPページを持ちません');
+  });
+
   it('主催者向けの章の後半に自分専用キーの章が付く', () => {
     const guide = buildAiEditGuide('https://example.com');
     expect(guide).toContain('参加店・協賛の自分専用キーで接続した AI へ');

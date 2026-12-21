@@ -11,6 +11,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { uiText } from '@/lib/ui-text';
 import type { Locale } from '@/lib/i18n';
 import { specialSiteShopUrl } from '@/lib/special-site';
+import type { ExhibitorLpPage } from '@/lib/event-lp-page';
 
 export interface PublicAdView {
   exhibitorId: string;
@@ -30,6 +31,7 @@ export interface PublicAdvertiserView {
   imageUrl: string | null;
   linkUrl: string | null;
   pageStyle: 'basic' | 'lp';
+  lpPage: ExhibitorLpPage | null;
   ad: PublicAdView | null;
 }
 
