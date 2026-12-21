@@ -20,6 +20,7 @@ import { EVENT_SUBCOLLECTIONS, EventConfig, jstDateString, localeTopic } from '.
 import { isLocale, normalizeLocale, type Locale } from './i18n';
 import { getEvent } from './event-store';
 import { memberIdForDevice } from './event-coupon';
+import { getMemberAlias } from './member-alias';
 import { isPortalEventMuted, recordPortalMembership } from './portal';
 import { syncUnifiedPortalTile } from './portal-link';
 import type { AgeBand, Gender } from './member-demographics';
@@ -125,10 +126,14 @@ export async function registerEventDeviceVisitor(
   if (!event) {
     return { ok: false, status: 404, error: 'イベントが見つかりません' };
   }
+  // ポータル引き継ぎで別名が付いた端末は、本人の memberId で登録する
+  const baseMemberId = memberIdForDevice(input.deviceUid);
+  const memberId =
+    (await getMemberAlias(baseMemberId).catch(() => null)) ?? baseMemberId;
   return registerMember(
     eventId,
     event,
-    memberIdForDevice(input.deviceUid),
+    memberId,
     { authMethod: 'device', deviceUid: input.deviceUid },
     input,
   );

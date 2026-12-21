@@ -15,6 +15,7 @@ import type { EventConfig } from './event';
 import { getEvent } from './event-store';
 import { findOrganizerByOwnerUid } from './organizers';
 import { memberIdForDevice, memberIdForPhone } from './event-coupon';
+import { getMemberAlias } from './member-alias';
 
 /** ID トークンのクレームのうち本人キー導出に使う部分。 */
 export interface MemberTokenClaims {
@@ -49,14 +50,14 @@ export async function getEventSmsAuthEnabled(
 }
 
 /**
- * リクエストの ID トークンから memberId を引く。引けなければ
- * エラーレスポンスを返す（各 member 系 API の従来の作法と同じ形）。
- * 文言は方式で出し分ける（SMSオン時は従来文言のまま）。
+ * リクエストの ID トークンから、別名付け前の本人キーを引く。
+ * ポータル引き継ぎで別名を付ける側だけが使う。文言は方式で
+ * 出し分ける（SMSオン時は従来文言のまま）。
  */
-export async function memberIdFromRequest(
+export async function baseMemberIdFromRequest(
   request: Request,
   eventId: string,
-): Promise<{ memberId: string } | { error: NextResponse }> {
+): Promise<{ memberId: string; smsEnabled: boolean } | { error: NextResponse }> {
   const event = await getEvent(eventId);
   const smsEnabled = event ? await getEventSmsAuthEnabled(event) : true;
   const requiredMessage = smsEnabled ? '電話番号認証が必要です' : '認証が必要です';
@@ -78,12 +79,36 @@ export async function memberIdFromRequest(
         error: NextResponse.json({ error: requiredMessage }, { status: 401 }),
       };
     }
-    return { memberId };
+    return { memberId, smsEnabled };
   } catch {
     return {
       error: NextResponse.json({ error: expiredMessage }, { status: 401 }),
     };
   }
+}
+
+/**
+ * リクエストの ID トークンから memberId を引く。引けなければ
+ * エラーレスポンスを返す（各 member 系 API の従来の作法と同じ形）。
+ * ポータル引き継ぎで別名が付いた端末キーは、本人の memberId として
+ * 扱う（lib/member-alias.ts）。別名は端末キーの付け替えのため、
+ * 電話番号キーの SMS 方式では適用しない。別名の確認に失敗した
+ * ときは端末キーそのままで進める（画面を止めない）。
+ */
+export async function memberIdFromRequest(
+  request: Request,
+  eventId: string,
+): Promise<{ memberId: string } | { error: NextResponse }> {
+  const base = await baseMemberIdFromRequest(request, eventId);
+  if ('error' in base) return base;
+  if (base.smsEnabled) return { memberId: base.memberId };
+  try {
+    const alias = await getMemberAlias(base.memberId);
+    if (alias) return { memberId: alias };
+  } catch (error) {
+    console.warn('[member-alias] 別名の確認に失敗:', error);
+  }
+  return { memberId: base.memberId };
 }
 
 /**
@@ -107,12 +132,15 @@ export async function deviceMemberIdFromRequest(
   }
   try {
     const decoded = await authAdmin.verifyIdToken(authHeader.slice(7));
-    const memberId = resolveMemberIdFromClaims(decoded, false);
-    if (!memberId) {
+    const baseMemberId = resolveMemberIdFromClaims(decoded, false);
+    if (!baseMemberId) {
       return {
         error: NextResponse.json({ error: '認証が必要です' }, { status: 401 }),
       };
     }
+    // ポータル引き継ぎで別名が付いた端末は、本人の memberId として扱う
+    const memberId =
+      (await getMemberAlias(baseMemberId).catch(() => null)) ?? baseMemberId;
     return { memberId };
   } catch {
     return {

@@ -11,6 +11,9 @@
 
 export const HONKE_BASE_URL = 'https://push-taro.com';
 
+/** 共通ポータルの画面そのもの（マイポータルに戻る導線の飛び先）。 */
+export const PORTAL_HOME_URL = `${HONKE_BASE_URL}/portal`;
+
 /** プロジェクトの特設サイト（トップ）の URL。 */
 export function specialSiteUrl(eventId: string): string {
   return `${HONKE_BASE_URL}/stamprally/site/${encodeURIComponent(eventId)}`;
