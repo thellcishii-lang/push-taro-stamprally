@@ -28,6 +28,10 @@ const mocks = vi.hoisted(() => {
             }
             return {
               doc: (memberId: string) => ({
+                get: async () => {
+                  const data = subscribers.get(`${eventId}/${memberId}`);
+                  return { exists: data !== undefined, data: () => data };
+                },
                 set: async (data: Record<string, unknown>) => {
                   setCalls.push({ eventId, memberId, data });
                   const key = `${eventId}/${memberId}`;
@@ -85,7 +89,10 @@ import {
   PORTAL_LINK_API_URL,
   buildUnifiedPortalSessionUrl,
   buildUnifiedPortalTile,
+  addParticipationToPortal,
   computeMemberBadgeCounts,
+  getPortalAddedState,
+  isParticipationAddedToPortal,
   isPortalTileSnapshotFresh,
   isSameUnifiedPortalTile,
   listUnifiedPortalMemberIds,
@@ -156,6 +163,16 @@ describe('buildUnifiedPortalSessionUrl', () => {
   it('本家のセッション発行へ product と本人キーを付ける', () => {
     expect(buildUnifiedPortalSessionUrl('member-1')).toBe(
       'https://push-taro.com/api/portal/session?link_product=stamprally&link_key=member-1',
+    );
+  });
+
+  it('1タップ追加の遷移では added_destination も付ける', () => {
+    expect(
+      buildUnifiedPortalSessionUrl('member-1', {
+        addedDestinationId: 'ev1',
+      }),
+    ).toBe(
+      'https://push-taro.com/api/portal/session?link_product=stamprally&link_key=member-1&added_destination=ev1',
     );
   });
 });
@@ -293,8 +310,52 @@ describe('computeMemberBadgeCounts', () => {
   });
 });
 
+describe('isParticipationAddedToPortal（追加済み判定）', () => {
+  it('portalAddedAt があれば追加済み', () => {
+    expect(
+      isParticipationAddedToPortal({
+        portalAddedAt: '2026-12-22T03:00:00.000Z',
+      }),
+    ).toBe(true);
+  });
+
+  it('自動同期時代のタイル控えがあれば追加済み', () => {
+    expect(
+      isParticipationAddedToPortal({
+        portalTileSnapshot: { destinationId: 'ev1', url: '/e/ev1' },
+      }),
+    ).toBe(true);
+  });
+
+  it('控えが無ければ未追加', () => {
+    expect(isParticipationAddedToPortal({})).toBe(false);
+    expect(isParticipationAddedToPortal(null)).toBe(false);
+    expect(isParticipationAddedToPortal(undefined)).toBe(false);
+    expect(isParticipationAddedToPortal({ portalAddedAt: '  ' })).toBe(false);
+    expect(
+      isParticipationAddedToPortal({ portalTileSnapshot: { name: 'x' } }),
+    ).toBe(false);
+  });
+});
+
 describe('syncUnifiedPortalTile', () => {
-  it('初回は送信して控えを書く。控えと同じなら再送しない', async () => {
+  it('未追加の人は自動同期ではタイルを送らない', async () => {
+    const { impl, calls } = fakeFetch();
+    await expect(
+      syncUnifiedPortalTile({
+        eventId: 'ev1',
+        memberId: 'member-1',
+        event: EVENT,
+        subscriberData: { lang: 'ja' },
+        deps: { fetchImpl: impl, env: ENV },
+        force: true,
+      }),
+    ).resolves.toBe(false);
+    expect(calls).toHaveLength(0);
+    expect(mocks.setCalls).toHaveLength(0);
+  });
+
+  it('明示追加で初めて送信して控えと portalAddedAt を書く。控えと同じなら再送しない', async () => {
     const { impl, calls } = fakeFetch();
     const deps = { fetchImpl: impl, env: ENV };
     await syncUnifiedPortalTile({
@@ -303,7 +364,10 @@ describe('syncUnifiedPortalTile', () => {
       event: EVENT,
       subscriberData: { lang: 'ja' },
       deps,
+      force: true,
+      explicitAdd: true,
     });
+    expect(typeof mocks.setCalls[0].data.portalAddedAt).toBe('string');
     expect(calls).toHaveLength(1);
     expect(mocks.setCalls).toHaveLength(1);
     const snapshot = mocks.setCalls[0].data.portalTileSnapshot as
@@ -385,6 +449,64 @@ describe('syncUnifiedPortalTile', () => {
       deps: { fetchImpl: impl, env: ENV },
     });
     expect(calls).toHaveLength(1);
+  });
+
+  it('明示追加（addParticipationToPortal）で送って控えを残し、2回目は already-added', async () => {
+    const { impl, calls } = fakeFetch();
+    const event = { ...EVENT, id: 'ev1' } as EventConfig;
+    mocks.subscribers.set('ev1/member-1', { lang: 'ja' });
+    await expect(
+      getPortalAddedState('ev1', 'member-1'),
+    ).resolves.toEqual({ registered: true, added: false });
+    await expect(
+      addParticipationToPortal(event, 'member-1', {
+        fetchImpl: impl,
+        env: ENV,
+      }),
+    ).resolves.toBe('added');
+    expect(calls).toHaveLength(1);
+    const body = JSON.parse(String(calls[0].init?.body));
+    expect(body).toMatchObject({
+      action: 'upsert',
+      product: 'stamprally',
+      identityKey: 'member-1',
+      destination: { destinationId: 'ev1' },
+    });
+    await expect(
+      getPortalAddedState('ev1', 'member-1'),
+    ).resolves.toEqual({ registered: true, added: true });
+    await expect(
+      addParticipationToPortal(event, 'member-1', {
+        fetchImpl: impl,
+        env: ENV,
+      }),
+    ).resolves.toBe('already-added');
+  });
+
+  it('未登録は追加できず、送信失敗では控えを付けない', async () => {
+    const event = { ...EVENT, id: 'ev1' } as EventConfig;
+    const { impl } = fakeFetch();
+    await expect(
+      addParticipationToPortal(event, 'member-1', {
+        fetchImpl: impl,
+        env: ENV,
+      }),
+    ).resolves.toBe('not-registered');
+    await expect(
+      getPortalAddedState('ev1', 'member-1'),
+    ).resolves.toEqual({ registered: false, added: false });
+
+    mocks.subscribers.set('ev1/member-1', { lang: 'ja' });
+    const failing = fakeFetch(500);
+    await expect(
+      addParticipationToPortal(event, 'member-1', {
+        fetchImpl: failing.impl,
+        env: ENV,
+      }),
+    ).resolves.toBe('failed');
+    await expect(
+      getPortalAddedState('ev1', 'member-1'),
+    ).resolves.toEqual({ registered: true, added: false });
   });
 
   it('未設定・未登録なら何もしない', async () => {

@@ -33,6 +33,8 @@ vi.mock('@/lib/visitor-session', () => ({
 const fetchState = vi.hoisted(() => ({
   linked: false,
   recoveryId: null as string | null,
+  portalAdded: false,
+  addCalls: [] as string[],
   portalSessionUrl:
     'https://push-taro.com/api/portal/session?link_product=stamprally&link_key=member-1' as
       | string
@@ -42,13 +44,28 @@ const fetchState = vi.hoisted(() => ({
 beforeEach(() => {
   fetchState.linked = false;
   fetchState.recoveryId = null;
+  fetchState.portalAdded = false;
+  fetchState.addCalls = [];
   fetchState.portalSessionUrl =
     'https://push-taro.com/api/portal/session?link_product=stamprally&link_key=member-1';
   vi.stubGlobal(
     'fetch',
-    vi.fn(async (input: unknown) => {
+    vi.fn(async (input: unknown, init?: RequestInit) => {
       const url = String(input);
-      const body = url.includes('/api/authenticator/status')
+      if (url.includes('/api/portal/add')) {
+        fetchState.addCalls.push(init?.method ?? 'GET');
+      }
+      const body = url.includes('/api/portal/add')
+        ? init?.method === 'POST'
+          ? {
+              added: true,
+              alreadyAdded: false,
+              memberId: 'member-1',
+              portalUrl:
+                'https://push-taro.com/api/portal/session?link_product=stamprally&link_key=member-1&added_destination=event-1',
+            }
+          : { registered: true, added: fetchState.portalAdded, memberId: 'member-1' }
+        : url.includes('/api/authenticator/status')
         ? {
             linked: fetchState.linked,
             recoveryId: fetchState.recoveryId,
@@ -81,7 +98,7 @@ async function renderLink(mode: 'registered' | 'unregistered') {
   document.body.appendChild(container);
   const root: Root = createRoot(container);
   await act(async () => {
-    root.render(<VisitorAuthenticatorLink locale="ja" mode={mode} />);
+    root.render(<VisitorAuthenticatorLink locale="ja" mode={mode} eventId="event-1" />);
   });
   for (let i = 0; i < 6; i++) {
     await act(async () => {
@@ -114,7 +131,7 @@ describe('VisitorAuthenticatorLink', () => {
   it('共通ポータルへの入口は1つだけで、「共通ポータルとは？」で説明が開く', async () => {
     const { container, root } = await renderLink('registered');
     const portalLinks = [...container.querySelectorAll('a')].filter(
-      (a) => a.textContent === 'ポータルを開く',
+      (a) => a.textContent === 'マイポータルに追加',
     );
     expect(portalLinks).toHaveLength(1);
     expect(portalLinks[0].getAttribute('href')).toContain('link_key=member-1');
@@ -242,9 +259,46 @@ describe('VisitorAuthenticatorLink', () => {
     );
     expect(hrefs).not.toContain('https://push-taro.com/api/portal/session');
     const portalLink = [...container.querySelectorAll('a')].find(
-      (a) => a.textContent === 'ポータルを開く',
+      (a) => a.textContent === 'マイポータルに追加',
     );
     expect(portalLink?.getAttribute('href')).toBe('#');
+    await act(async () => root.unmount());
+  });
+
+  it('未追加では「マイポータルに追加」で、押すと追加APIを呼ぶ', async () => {
+    const { container, root } = await renderLink('registered');
+    expect(container.textContent).toContain(
+      '追加すると、このプロジェクトの通知とチャットがマイポータルにまとまります',
+    );
+    expect(container.textContent).not.toContain('マイポータルに追加済み');
+    const portalLink = [...container.querySelectorAll('a')].find(
+      (a) => a.textContent === 'マイポータルに追加',
+    );
+    expect(portalLink).toBeTruthy();
+    await click(portalLink as Element);
+    expect(fetchState.addCalls).toContain('POST');
+    await act(async () => root.unmount());
+  });
+
+  it('追加済みでは「マイポータルに追加済み」で、入口はキー付きURL', async () => {
+    fetchState.portalAdded = true;
+    const { container, root } = await renderLink('registered');
+    expect(container.textContent).toContain('マイポータルに追加済み');
+    expect(container.textContent).toContain(
+      'このプロジェクトはマイポータルに入っています',
+    );
+    const portalLink = [...container.querySelectorAll('a')].find((a) =>
+      (a.textContent || '').includes('マイポータルに追加済み'),
+    );
+    expect(portalLink?.getAttribute('href')).toContain('link_key=member-1');
+    expect(portalLink?.getAttribute('href')).not.toContain('added_destination');
+    await act(async () => root.unmount());
+  });
+
+  it('未登録ビューでは従来どおり「ポータルを開く」', async () => {
+    const { container, root } = await renderLink('unregistered');
+    expect(container.textContent).toContain('ポータルを開く');
+    expect(container.textContent).not.toContain('マイポータルに追加');
     await act(async () => root.unmount());
   });
 });
