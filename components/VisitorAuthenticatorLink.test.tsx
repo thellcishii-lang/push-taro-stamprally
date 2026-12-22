@@ -33,17 +33,27 @@ vi.mock('@/lib/visitor-session', () => ({
 const fetchState = vi.hoisted(() => ({
   linked: false,
   recoveryId: null as string | null,
+  portalSessionUrl:
+    'https://push-taro.com/api/portal/session?link_product=stamprally&link_key=member-1' as
+      | string
+      | null,
 }));
 
 beforeEach(() => {
   fetchState.linked = false;
   fetchState.recoveryId = null;
+  fetchState.portalSessionUrl =
+    'https://push-taro.com/api/portal/session?link_product=stamprally&link_key=member-1';
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: unknown) => {
       const url = String(input);
       const body = url.includes('/api/authenticator/status')
-        ? { linked: fetchState.linked, recoveryId: fetchState.recoveryId }
+        ? {
+            linked: fetchState.linked,
+            recoveryId: fetchState.recoveryId,
+            portalSessionUrl: fetchState.portalSessionUrl,
+          }
         : url.includes('/api/authenticator/start')
           ? {
               recoveryId: '8KQ3Z-9W4MD',
@@ -107,6 +117,7 @@ describe('VisitorAuthenticatorLink', () => {
       (a) => a.textContent === 'ポータルを開く',
     );
     expect(portalLinks).toHaveLength(1);
+    expect(portalLinks[0].getAttribute('href')).toContain('link_key=member-1');
     expect(container.textContent).not.toContain('あなた専用の入口');
     const aboutButton = [...container.querySelectorAll('button')].find((b) =>
       (b.textContent || '').includes('共通ポータルとは？'),
@@ -222,4 +233,18 @@ describe('VisitorAuthenticatorLink', () => {
     await act(async () => root.unmount());
   });
 
+
+  it('本人キー付き入口が取れない間は素のポータル URL を出さない（別会員を作らない）', async () => {
+    fetchState.portalSessionUrl = null;
+    const { container, root } = await renderLink('registered');
+    const hrefs = [...container.querySelectorAll('a')].map((a) =>
+      a.getAttribute('href'),
+    );
+    expect(hrefs).not.toContain('https://push-taro.com/api/portal/session');
+    const portalLink = [...container.querySelectorAll('a')].find(
+      (a) => a.textContent === 'ポータルを開く',
+    );
+    expect(portalLink?.getAttribute('href')).toBe('#');
+    await act(async () => root.unmount());
+  });
 });

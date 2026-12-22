@@ -43,7 +43,7 @@ import {
   type AgeBand,
   type Gender,
 } from '@/lib/member-demographics';
-import { PORTAL_HOME_URL, specialSiteUrl } from '@/lib/special-site';
+import { specialSiteUrl } from '@/lib/special-site';
 import { parsePortalEntry, stripPortalEntryParams } from '@/lib/portal-entry';
 import { useEmbeddedView, withEmbedMarker } from '@/lib/site-viewer';
 import { syncAppBadge } from '@/lib/app-badge';
@@ -1110,6 +1110,9 @@ export default function EventVisitorPage() {
   const [portalAboutOpen, setPortalAboutOpen] = useState(false);
   // 共通ポータルから開かれたかと、引き継ぎの完了待ち
   const [fromPortal, setFromPortal] = useState(false);
+  // 本人キー付きポータル入口（registration-status が返す）。
+  // 「マイポータルに戻る」もキー付きで通し、別会員を作らない
+  const [portalSessionUrl, setPortalSessionUrl] = useState<string | null>(null);
   const [handoffToken, setHandoffToken] = useState<string | null>(null);
   const [handoffReady, setHandoffReady] = useState(true);
   // iPhone のブラウザタブかホーム画面アプリか（通知案内の出し分け）
@@ -1344,7 +1347,11 @@ export default function EventVisitorPage() {
         });
         if (!res.ok || cancelled) return;
         const data = await res.json().catch(() => ({}));
-        if (cancelled || data.registered !== true) return;
+        if (cancelled) return;
+        if (typeof data.portalSessionUrl === 'string' && data.portalSessionUrl) {
+          setPortalSessionUrl(data.portalSessionUrl);
+        }
+        if (data.registered !== true) return;
         // 通知の有効表示は本人の実際の購読で出す。本人が通知をオフに
         // している場合は pushEnabled が false になり、再度オンにする
         // 入口（登録バナー）を出したままにする。
@@ -1462,30 +1469,33 @@ export default function EventVisitorPage() {
     }
   };
 
-  // 共通ポータルへの入口（引き継ぎ・連携タイル内）: 本人キーを付けた
-  // 遷移先 URL をサーバーから受け取ってから遷移する（ポータルを1つ
-  // 作れば、全アプリの参加先が一気に入る）。受け取れない場合は素の
-  // 入口へ進む（共通ポータル自体は開ける）。
+  // 共通ポータルへの入口（引き継ぎ・連携タイル内、SMS 認証時）: 本人
+  // キーを付けた遷移先 URL をサーバーから受け取ってから遷移する。
+  // eventId を渡し、タイル同期と同じ本人キー（SMS は電話番号ハッシュ）
+  // で link_key を作らせる。本人キーを付けられない場合は遷移しない。
+  // 素の入口で開くと、本家はクッキーが無い場合に別の共通会員を
+  // 作ってしまうため。
   const handlePortalLinkClick = async (
     clickEvent: React.MouseEvent<HTMLAnchorElement>,
   ) => {
     clickEvent.preventDefault();
-    const fallbackUrl = 'https://push-taro.com/api/portal/session';
+    if (!user) return;
     try {
-      if (!user) {
-        window.location.href = fallbackUrl;
-        return;
-      }
       const idToken = await user.getIdToken();
       const res = await fetch('/api/portal/link-url', {
         method: 'POST',
-        headers: { Authorization: `Bearer ${idToken}` },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({ eventId }),
       });
       const data = res.ok ? await res.json().catch(() => ({})) : {};
-      window.location.href =
-        typeof data.url === 'string' && data.url ? data.url : fallbackUrl;
+      if (typeof data.url === 'string' && data.url) {
+        window.location.href = data.url;
+      }
     } catch {
-      window.location.href = fallbackUrl;
+      // キー付き入口が取れないときは遷移しない（別会員を作らない）
     }
   };
 
@@ -2470,7 +2480,8 @@ export default function EventVisitorPage() {
       {fromPortal && (
         <p style={{ margin: '14px 0 0' }}>
           <a
-            href={PORTAL_HOME_URL}
+            href={portalSessionUrl ?? '#'}
+            onClick={portalSessionUrl ? undefined : handlePortalLinkClick}
             style={{
               display: 'inline-block',
               fontSize: 14,
@@ -2604,7 +2615,7 @@ export default function EventVisitorPage() {
           {event.smsAuthEnabled === true && (
             <div style={{ marginTop: 12 }}>
               <a
-                href="https://push-taro.com/api/portal/session"
+                href="#"
                 onClick={handlePortalLinkClick}
                 style={{
                   display: 'block',
