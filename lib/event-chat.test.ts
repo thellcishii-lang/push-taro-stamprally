@@ -7,7 +7,13 @@ import {
   CHAT_IMAGE_MAX_BYTES,
   CHAT_POST_RATE_LIMIT_PER_MINUTE,
   MAX_CHAT_MESSAGE_LENGTH,
+  buildChatPushMessage,
   chatImageStoragePath,
+  chatPushPreview,
+  exhibitorChatUrl,
+  friendChatThreadUrl,
+  memberChatThreadUrl,
+  mergePushTokens,
   emptyChatRateState,
   evaluateChatPostQuota,
   normalizeChatIconUrl,
@@ -17,7 +23,10 @@ import {
   parseChatIconUrl,
   parseChatMessage,
   parseChatThread,
+  openChatRoomUrl,
+  organizerChatUrl,
   parseOpenChatMessage,
+  parsePushTokens,
   readChatRateState,
   shopChatAvailable,
   shopOpenChatAvailable,
@@ -497,5 +506,71 @@ describe('主催者のひとこと（organizerComment）', () => {
       '',
     );
     expect(emptySiteChatSettings().organizerComment).toBe('');
+  });
+});
+
+describe('chatPushPreview（プッシュ本文）', () => {
+  it('本文は80文字で切り、画像だけなら絵文字で示す', () => {
+    expect(chatPushPreview('こんにちは')).toBe('こんにちは');
+    expect(chatPushPreview('あ'.repeat(100))).toHaveLength(80);
+    expect(chatPushPreview('', 'https://example.com/a.png')).toBe('📷 画像');
+    expect(chatPushPreview('  ')).toBe('📷');
+  });
+});
+
+describe('mergePushTokens（運営側トークンの保持）', () => {
+  it('重複を寄せ、上限を超えたら古い順に外す', () => {
+    expect(mergePushTokens(['a', 'b'], 'b', 5)).toEqual({
+      tokens: ['a', 'b'],
+      dropped: [],
+    });
+    expect(mergePushTokens(['a', 'b', 'c'], 'd', 3)).toEqual({
+      tokens: ['b', 'c', 'd'],
+      dropped: ['a'],
+    });
+    expect(mergePushTokens([], 'x')).toEqual({ tokens: ['x'], dropped: [] });
+  });
+
+  it('保存値の防御的読み取り', () => {
+    expect(parsePushTokens(['a', 1, '', 'b'])).toEqual(['a', 'b']);
+    expect(parsePushTokens('a')).toEqual([]);
+    expect(parsePushTokens(undefined)).toEqual([]);
+  });
+});
+
+describe('buildChatPushMessage（閉じている間も出る形）', () => {
+  it('data と apns alert の両方に表示内容とタップ先を持つ', () => {
+    const msg = buildChatPushMessage('tok', {
+      title: '店｜チャットに返信がありました',
+      body: 'ありがとうございます',
+      url: '/e/ev1/chat/th1',
+      iconUrl: '/icon-192x192.png',
+      kind: 'chat-reply',
+      eventId: 'ev1',
+    });
+    expect(msg.token).toBe('tok');
+    expect(msg.data).toMatchObject({
+      title: '店｜チャットに返信がありました',
+      body: 'ありがとうございます',
+      url: '/e/ev1/chat/th1',
+      kind: 'chat-reply',
+      eventId: 'ev1',
+    });
+    expect(msg.apns.payload.aps.alert).toEqual({
+      title: '店｜チャットに返信がありました',
+      body: 'ありがとうございます',
+    });
+    expect(msg.android.priority).toBe('high');
+    expect(msg.webpush.fcmOptions.link).toBe('/e/ev1/chat/th1');
+  });
+});
+
+describe('チャットプッシュのタップ先', () => {
+  it('各画面への相対パスを返す', () => {
+    expect(memberChatThreadUrl('ev1', 'th1')).toBe('/e/ev1/chat/th1');
+    expect(friendChatThreadUrl('ev1', 'th1')).toBe('/e/ev1/chat/member/th1');
+    expect(exhibitorChatUrl('ev1')).toBe('/e/ev1/shop/chat');
+    expect(organizerChatUrl('ev1')).toBe('/event-admin/ev1/chat');
+    expect(openChatRoomUrl('ev1', 'site')).toBe('/e/ev1/chat/open/site');
   });
 });

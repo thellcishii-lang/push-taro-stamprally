@@ -33,6 +33,7 @@ import {
   type ChatMessageItem,
 } from '@/components/ChatMessages';
 import { ChatComposer } from '@/components/ChatComposer';
+import { OperatorChatPushButton } from '@/components/OperatorChatPushButton';
 import { ChatIconPicker } from '@/components/ChatIconPicker';
 import { isChatIconImageUrl } from '@/lib/chat-hub';
 import { AdminShell } from '@/components/AdminShell';
@@ -453,6 +454,9 @@ export default function EventChatAdminPage() {
           {eventName ? `（${eventName}）` : ''}
         </h1>
         {error && <p style={adminErrorTextStyle}>{error}</p>}
+        <OperatorChatPushButton
+          endpoint={`/api/events/${eventId}/chat/inbox/push-token`}
+        />
 
         <div className="admin-chat-columns">
           {/* 左カラム = 連絡用（一覧 ⇄ 会話） */}

@@ -226,12 +226,13 @@ const fake = vi.hoisted(() => {
     },
     count: (colPath: string) => colMap(colPath).size,
     translateText: vi.fn(),
+    sendPush: vi.fn(),
   };
 });
 
 vi.mock('./firebase-admin', () => ({
   db: fake.db,
-  messaging: {},
+  messaging: { send: fake.sendPush },
   authAdmin: {},
   getAdminAccessToken: async () => 'token',
 }));
@@ -265,6 +266,7 @@ import {
   listMemberChatMessages,
   listMemberChatThreadsForMember,
   markMemberChatThreadRead,
+  notifyMemberOfFriendChat,
 } from './member-chat-store';
 import { memberPairThreadId } from './member-chat';
 
@@ -274,6 +276,8 @@ const C = 'c'.repeat(64);
 
 beforeEach(() => {
   fake.clear();
+  fake.sendPush.mockReset();
+  fake.sendPush.mockResolvedValue('ok');
   fake.translateText.mockReset();
   fake.translateText.mockResolvedValue({
     ja: 'こんにちは',
@@ -382,5 +386,87 @@ describe('consumeMemberChatPostQuota（レート制限）', () => {
     });
     const blocked = await consumeMemberChatPostQuota(A);
     expect(blocked.allowed).toBe(false);
+  });
+});
+
+describe('notifyMemberOfFriendChat（友達チャットのプッシュ）', () => {
+  async function threadAB() {
+    return findOrCreateMemberChatThread({
+      myIdentityKey: A,
+      otherIdentityKey: B,
+      sharedEventIds: ['e1', 'e2'],
+      names: { [A]: 'あきら', [B]: 'ゆき' },
+    });
+  }
+
+  it('共有ラリーの購読トークンへ送信者名と本文で送る', async () => {
+    const thread = await threadAB();
+    fake.seed('events/e1/subscribers', B, { fcmTokens: ['tok-b1'] });
+    fake.seed('events/e2/subscribers', B, { fcmTokens: ['tok-b1', 'tok-b2'] });
+    const delivered = await notifyMemberOfFriendChat(thread, A, {
+      text: '明日行くね',
+    });
+    expect(delivered).toBe(true);
+    // 同じトークンは重複送信しない
+    expect(fake.sendPush).toHaveBeenCalledTimes(2);
+    const first = fake.sendPush.mock.calls[0][0] as {
+      token: string;
+      data: Record<string, string>;
+    };
+    expect(first.data.title).toContain('あきら');
+    expect(first.data.body).toBe('明日行くね');
+    expect(first.data.url).toBe(`/e/e1/chat/member/${thread.id}`);
+    expect(first.data.kind).toBe('friend-chat');
+  });
+
+  it('ポータルで通知オフのラリー分は送らない', async () => {
+    const thread = await threadAB();
+    fake.seed('events/e1/subscribers', B, { fcmTokens: ['tok-b1'] });
+    fake.seed('events/e2/subscribers', B, { fcmTokens: ['tok-b2'] });
+    fake.seed('portalProfiles', B, { mutedEventIds: ['e1'] });
+    const delivered = await notifyMemberOfFriendChat(thread, A, {
+      text: 'こんにちは',
+    });
+    expect(delivered).toBe(true);
+    expect(fake.sendPush).toHaveBeenCalledTimes(1);
+    expect(
+      (fake.sendPush.mock.calls[0][0] as { token: string }).token,
+    ).toBe('tok-b2');
+  });
+
+  it('全部オフ・通知オフでは送らない', async () => {
+    const thread = await threadAB();
+    fake.seed('events/e1/subscribers', B, {
+      fcmTokens: ['tok-b1'],
+      pushOptOut: true,
+    });
+    fake.seed('events/e2/subscribers', B, { fcmTokens: ['tok-b2'] });
+    fake.seed('portalProfiles', B, { mutedEventIds: ['e2'] });
+    await expect(
+      notifyMemberOfFriendChat(thread, A, { text: 'こんにちは' }),
+    ).resolves.toBe(false);
+    expect(fake.sendPush).not.toHaveBeenCalled();
+  });
+
+  it('無効トークンは購読レコードから外す', async () => {
+    const thread = await threadAB();
+    fake.seed('events/e1/subscribers', B, {
+      fcmTokens: ['dead', 'alive'],
+      fcmToken: 'alive',
+    });
+    fake.sendPush.mockImplementation(async (msg: { token: string }) => {
+      if (msg.token === 'dead') {
+        throw { code: 'messaging/registration-token-not-registered' };
+      }
+      return 'ok';
+    });
+    const delivered = await notifyMemberOfFriendChat(thread, A, {
+      text: 'こんにちは',
+    });
+    expect(delivered).toBe(true);
+    const stored = fake.getDoc(`events/e1/subscribers/${B}`);
+    expect(stored?.fcmToken).toBe('alive');
+    // フェイクのマージが配列をオブジェクト化するため、値の集合で見る
+    expect(Object.values(stored?.fcmTokens ?? {})).not.toContain('dead');
   });
 });
