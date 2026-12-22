@@ -82,8 +82,14 @@ messaging.onBackgroundMessage(async (payload) => {
   const openToken = payload.data?.openToken || '';
   const openReceiptId = crypto.randomUUID();
 
-  // 1. IndexedDB へ履歴保存
-  await saveNotificationToDB({ title, body, icon, url: linkUrl });
+  // 1. IndexedDB へ履歴保存（表示を止めないよう、失敗・遅延でも
+  //    次へ進む。履歴より通知表示が先）
+  const historySaved = saveNotificationToDB({
+    title,
+    body,
+    icon,
+    url: linkUrl,
+  }).catch(() => undefined);
 
   // 2. OS別ポップアップ表示オプションの構築
   const options = {
@@ -100,6 +106,7 @@ messaging.onBackgroundMessage(async (payload) => {
   };
 
   await self.registration.showNotification(title, options);
+  await historySaved;
 
   if (notificationId && openToken && openReceiptId) {
     await fetch(new URL('/api/notification-open', self.location.origin), {

@@ -590,6 +590,9 @@ export function buildChatPushMessage(token: string, input: ChatPushInput) {
       notification: { title: input.title, body: input.body },
     },
     webpush: {
+      // 配信プッシュ・ポータル中継と同じく高優先度で送る。これが無いと
+      // 閉じている間の Web Push が後回しにされ、鳴らないことがある。
+      headers: { Urgency: 'high' },
       fcmOptions: { link: input.url },
     },
   };
@@ -654,7 +657,6 @@ export async function notifyMemberOfChatReply(
       .collection('subscribers')
       .doc(memberId);
     const snap = await ref.get();
-    if (!snap.exists) return false;
     // 本人がこのラリーの通知をオフにしていたら、ポータル分も送らない
     if (snap.data()?.pushOptOut === true) return false;
     // ミュート判定に失敗したときは送らない側（オフ側）に倒す
@@ -662,11 +664,15 @@ export async function notifyMemberOfChatReply(
       () => true,
     );
     if (muted) return false;
+    // マイポータルの購読へも中継する（購読レコード自体が無くても、
+    // ポータルだけ入れた人にはこちらで届く）。
+    // 失敗しても本処理は止めない。
     const relayed = await relayPortalNotification(memberId, {
       title: input.title,
       body: input.body,
       destinationId: eventId,
     });
+    if (!snap.exists) return relayed;
     const tokens = subscriberTokens(snap.data());
     if (tokens.length === 0) return relayed;
     const { delivered, invalidTokens } = await sendChatPushToTokens(tokens, {
