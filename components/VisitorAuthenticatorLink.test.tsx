@@ -35,6 +35,12 @@ const fetchState = vi.hoisted(() => ({
   recoveryId: null as string | null,
   portalAdded: false,
   addCalls: [] as string[],
+  mergeResult: 'issued' as
+    | 'issued'
+    | 'merged'
+    | 'not_linked'
+    | 'wrong_direction',
+  mergeCalls: [] as Record<string, unknown>[],
   portalSessionUrl:
     'https://push-taro.com/api/portal/session?link_product=stamprally&link_key=member-1' as
       | string
@@ -46,6 +52,8 @@ beforeEach(() => {
   fetchState.recoveryId = null;
   fetchState.portalAdded = false;
   fetchState.addCalls = [];
+  fetchState.mergeResult = 'issued';
+  fetchState.mergeCalls = [];
   fetchState.portalSessionUrl =
     'https://push-taro.com/api/portal/session?link_product=stamprally&link_key=member-1';
   vi.stubGlobal(
@@ -54,6 +62,24 @@ beforeEach(() => {
       const url = String(input);
       if (url.includes('/api/portal/add')) {
         fetchState.addCalls.push(init?.method ?? 'GET');
+      }
+      if (url.includes('/api/portal/merge-code')) {
+        const reqBody = JSON.parse(String(init?.body ?? '{}'));
+        fetchState.mergeCalls.push(reqBody);
+        const mergeBody =
+          fetchState.mergeResult === 'issued'
+            ? { code: 'ABCD-2345', expiresAt: '2026-12-22T09:10:00.000Z' }
+            : fetchState.mergeResult === 'merged'
+              ? { merged: true, added: true }
+              : { error: 'x', code: fetchState.mergeResult };
+        const mergeOk =
+          fetchState.mergeResult === 'issued' ||
+          fetchState.mergeResult === 'merged';
+        return {
+          ok: mergeOk,
+          status: mergeOk ? 200 : 400,
+          json: async () => mergeBody,
+        } as Response;
       }
       const body = url.includes('/api/portal/add')
         ? init?.method === 'POST'
@@ -285,7 +311,7 @@ describe('VisitorAuthenticatorLink', () => {
     const { container, root } = await renderLink('registered');
     expect(container.textContent).toContain('マイポータルに追加済み');
     expect(container.textContent).toContain(
-      'このプロジェクトはマイポータルに入っています',
+      'ホーム画面のポータルに入っていない場合は、下の「ポータルが分かれてしまったら」からまとめられます',
     );
     const portalLink = [...container.querySelectorAll('a')].find((a) =>
       (a.textContent || '').includes('マイポータルに追加済み'),
@@ -299,6 +325,89 @@ describe('VisitorAuthenticatorLink', () => {
     const { container, root } = await renderLink('unregistered');
     expect(container.textContent).toContain('ポータルを開く');
     expect(container.textContent).not.toContain('マイポータルに追加');
+    await act(async () => root.unmount());
+  });
+
+  it('登録済みでは「ポータルが分かれてしまったら」から統合コードを表示できる（逆向き）', async () => {
+    const { container, root } = await renderLink('registered');
+    const mergeButton = [...container.querySelectorAll('button')].find((b) =>
+      (b.textContent || '').includes('ポータルが分かれてしまったら'),
+    );
+    expect(mergeButton).toBeTruthy();
+    expect(container.textContent).not.toContain('統合コードを表示');
+    await click(mergeButton as Element);
+    expect(container.textContent).toContain('統合コードを表示');
+    // 予備の入力欄（ポータル側で出したコード用）も下に出る
+    expect(
+      container.querySelector('input[placeholder*="統合コード"]'),
+    ).toBeTruthy();
+    const issueButton = [...container.querySelectorAll('button')].find(
+      (b) => b.textContent === '統合コードを表示',
+    );
+    await click(issueButton as Element);
+    expect(fetchState.mergeCalls).toEqual([
+      { eventId: 'event-1', action: 'issue' },
+    ]);
+    expect(container.textContent).toContain('ABCD-2345');
+    expect(container.textContent).toContain('コピー');
+    expect(container.textContent).toContain(
+      'ホーム画面のマイポータルを開いて、設定（⚙）の「ポータルをまとめる」に貼ってください',
+    );
+    await act(async () => root.unmount());
+  });
+
+  it('未連携で統合コードを表示しようとすると、先に追加する案内が出る', async () => {
+    fetchState.mergeResult = 'not_linked';
+    const { container, root } = await renderLink('registered');
+    const mergeButton = [...container.querySelectorAll('button')].find((b) =>
+      (b.textContent || '').includes('ポータルが分かれてしまったら'),
+    );
+    await click(mergeButton as Element);
+    const issueButton = [...container.querySelectorAll('button')].find(
+      (b) => b.textContent === '統合コードを表示',
+    );
+    await click(issueButton as Element);
+    expect(container.textContent).toContain(
+      '先に「マイポータルに追加」してから、統合コードを表示してください',
+    );
+    await act(async () => root.unmount());
+  });
+
+  it('アプリ発行コードを入力欄に入れると、ポータル側へ貼る案内が出る', async () => {
+    fetchState.mergeResult = 'wrong_direction';
+    const { container, root } = await renderLink('registered');
+    const mergeButton = [...container.querySelectorAll('button')].find((b) =>
+      (b.textContent || '').includes('ポータルが分かれてしまったら'),
+    );
+    await click(mergeButton as Element);
+    const codeInput = container.querySelector(
+      'input[placeholder*="統合コード"]',
+    ) as HTMLInputElement;
+    expect(codeInput).toBeTruthy();
+    const setter = Object.getOwnPropertyDescriptor(
+      window.HTMLInputElement.prototype,
+      'value',
+    )?.set;
+    await act(async () => {
+      setter?.call(codeInput, 'ABCD-2345');
+      codeInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const submitButton = [...container.querySelectorAll('button')].find(
+      (b) => b.textContent === 'まとめる',
+    );
+    await click(submitButton as Element);
+    expect(fetchState.mergeCalls).toEqual([
+      { eventId: 'event-1', code: 'ABCD-2345' },
+    ]);
+    expect(container.textContent).toContain(
+      'このコードは、ホーム画面のマイポータルの設定（⚙）の「ポータルをまとめる」に貼ってください',
+    );
+    await act(async () => root.unmount());
+  });
+
+  it('未登録ビューでは統合コードの入口は出ない', async () => {
+    const { container, root } = await renderLink('unregistered');
+    expect(container.textContent).not.toContain('ポータルが分かれてしまったら');
     await act(async () => root.unmount());
   });
 });
