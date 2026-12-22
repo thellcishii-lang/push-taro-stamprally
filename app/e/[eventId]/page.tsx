@@ -53,6 +53,7 @@ import PoweredByFooter from '@/components/PoweredByFooter';
 import StampCelebration from '@/components/StampCelebration';
 import { GachaSection } from '@/components/GachaSection';
 import { VisitorAuthenticatorLink } from '@/components/VisitorAuthenticatorLink';
+import { PortalAddButton } from '@/components/PortalAddButton';
 import type { GachaView } from '@/lib/event-gacha';
 import { useEventHomeIcon } from '@/components/EventHomeIcon';
 import { resolveBandDisplayName } from '@/lib/event';
@@ -1107,7 +1108,6 @@ export default function EventVisitorPage() {
   const [pushOffBusy, setPushOffBusy] = useState(false);
   const [pushOffFailed, setPushOffFailed] = useState(false);
   // SMS プロジェクトでポータル入口の説明（共通ポータルとは？）を開く状態
-  const [portalAboutOpen, setPortalAboutOpen] = useState(false);
   // 共通ポータルから開かれたかと、引き継ぎの完了待ち
   const [fromPortal, setFromPortal] = useState(false);
   // 本人キー付きポータル入口（registration-status が返す）。
@@ -2606,64 +2606,22 @@ export default function EventVisitorPage() {
             <VisitorAuthenticatorLink
               locale={locale}
               mode={phase === 'done' ? 'registered' : 'unregistered'}
+              eventId={eventId}
               accent={VIOLET}
             />
           )}
-          {/* 共通ポータルへの入口は1つだけ。端末認証では連携カード内の
+          {/* マイポータルへの入口は1つだけ。端末認証では連携カード内の
               大きなボタン（VisitorAuthenticatorLink）が入口で、SMS
-              認証ではカード自体が出ないため、ここに同じ形の入口を出す。 */}
+              認証ではカード自体が出ないため、ここに同じ形の1タップ
+              追加ボタンを出す。 */}
           {event.smsAuthEnabled === true && (
-            <div style={{ marginTop: 12 }}>
-              <a
-                href="#"
-                onClick={handlePortalLinkClick}
-                style={{
-                  display: 'block',
-                  padding: '12px 0',
-                  textAlign: 'center',
-                  borderRadius: 12,
-                  backgroundColor: VIOLET,
-                  color: '#ffffff',
-                  fontSize: 14,
-                  fontWeight: 700,
-                  textDecoration: 'none',
-                }}
-              >
-                {uiText(locale, 'authPortalOpenButton')}
-              </a>
-              <button
-                type="button"
-                onClick={() => setPortalAboutOpen((open) => !open)}
-                aria-expanded={portalAboutOpen}
-                style={{
-                  display: 'block',
-                  margin: '8px auto 0',
-                  padding: '6px 12px',
-                  fontSize: 12.5,
-                  fontWeight: 700,
-                  color: VIOLET,
-                  backgroundColor: '#ffffff',
-                  border: `1px solid ${VIOLET}`,
-                  borderRadius: 999,
-                  cursor: 'pointer',
-                }}
-              >
-                {uiText(locale, 'portalAboutButton')} {portalAboutOpen ? '▲' : '▼'}
-              </button>
-              {portalAboutOpen && (
-                <p
-                  style={{
-                    fontSize: 12.5,
-                    color: '#334155',
-                    lineHeight: 1.8,
-                    margin: '10px 0 0',
-                    whiteSpace: 'pre-line',
-                  }}
-                >
-                  {uiText(locale, 'portalAboutBody')}
-                </p>
-              )}
-            </div>
+            <PortalAddButton
+              locale={locale}
+              mode={phase === 'done' ? 'registered' : 'unregistered'}
+              eventId={eventId}
+              accent={VIOLET}
+              portalSessionUrl={portalSessionUrl}
+            />
           )}
         </div>
       )}

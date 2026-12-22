@@ -223,6 +223,42 @@ export const UI_TEXT = {
     zh: '共通门户是您专属的入口，参加的项目和店铺都会汇总在一处。\n・名称和图标可自行设定\n・在门户完成一次 Authenticator 关联即可覆盖所有产品，更换手机时凭一个恢复ID即可全部恢复\n・项目结束后，与店铺的聊天仍会保留在门户中\n・不收集电话号码等个人信息\n关联为可选。即使不关联，也可直接使用本项目。',
     ko: '공통 포털은 참가한 프로젝트와 가게가 한곳에 모이는 나만의 입구입니다.\n・이름과 아이콘은 직접 정할 수 있습니다\n・Authenticator 연동은 포털에서 한 번이면 모든 제품이 대상이 되고, 기기 변경 시에도 복구 ID 하나로 전부 돌아옵니다\n・프로젝트가 끝난 뒤에도 가게와의 채팅은 포털에 남습니다\n・전화번호 등의 개인정보는 수집하지 않습니다\n연동은 선택 사항입니다. 연동하지 않아도 이 프로젝트는 그대로 사용할 수 있습니다.',
   },
+  portalAddButton: {
+    ja: 'マイポータルに追加',
+    en: 'Add to My Portal',
+    zh: '添加到我的门户',
+    ko: '마이포털에 추가',
+  },
+  portalAddedButton: {
+    ja: 'マイポータルに追加済み',
+    en: 'Added to My Portal',
+    zh: '已添加到我的门户',
+    ko: '마이포털에 추가됨',
+  },
+  portalAddBusy: {
+    ja: '追加しています…',
+    en: 'Adding…',
+    zh: '正在添加…',
+    ko: '추가 중…',
+  },
+  portalAddNote: {
+    ja: '追加すると、このプロジェクトの通知とチャットがマイポータルにまとまります。',
+    en: 'Once added, notifications and chats for this project come together in My Portal.',
+    zh: '添加后，本项目的通知和聊天将汇总到我的门户。',
+    ko: '추가하면 이 프로젝트의 알림과 채팅이 마이포털에 모입니다.',
+  },
+  portalAddedNote: {
+    ja: 'このプロジェクトはマイポータルに入っています。押すとマイポータルが開きます。',
+    en: 'This project is in My Portal. Tap to open My Portal.',
+    zh: '本项目已在我的门户中。点按即可打开我的门户。',
+    ko: '이 프로젝트는 마이포털에 들어가 있습니다. 누르면 마이포털이 열립니다.',
+  },
+  portalAddFailed: {
+    ja: 'マイポータルへ追加できませんでした。通信環境を確認してもう一度お試しください。',
+    en: 'Could not add to My Portal. Check your connection and try again.',
+    zh: '无法添加到我的门户。请检查网络连接后重试。',
+    ko: '마이포털에 추가하지 못했습니다. 통신 환경을 확인하고 다시 시도해 주세요.',
+  },
   // ─── LP風ページ（ShopLpPageView / AdvertiserLpPageView） ───
   lpMenuTitle: {
     ja: 'お品書き',
