@@ -10,6 +10,7 @@ import { db } from '@/lib/firebase-admin';
 import { requireAiEditKey } from '@/lib/event-auth';
 import { recordAiEditLog } from '@/lib/event-ai-edit';
 import {
+  memberChatThreadUrl,
   normalizeChatMessageText,
   notifyMemberOfChatReply,
 } from '@/lib/event-chat';
@@ -93,6 +94,7 @@ export async function POST(
     await notifyMemberOfChatReply(eventId, thread.memberId, {
       title: `${event.name}｜チャットに返信がありました`,
       body: text.slice(0, 80),
+      url: memberChatThreadUrl(eventId, thread.id),
     });
   }
   return NextResponse.json({

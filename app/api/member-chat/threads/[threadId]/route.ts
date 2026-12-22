@@ -12,6 +12,7 @@ import {
   getMemberChatThread,
   listMemberChatMessages,
   markMemberChatThreadRead,
+  notifyMemberOfFriendChat,
 } from '@/lib/member-chat-store';
 import { buildMemberChatThreadView } from '@/lib/member-chat-view';
 import { isMemberPairBlocked } from '@/lib/member-friend-store';
@@ -119,6 +120,11 @@ export async function POST(
 
   const message = await appendMemberChatMessage(thread, {
     senderMemberId: identity.identityKey,
+    text: input.text,
+    imageUrl: input.imageUrl,
+  });
+  // 閉じている相手にも気づけるようプッシュで知らせる（失敗しても投稿は成立）
+  await notifyMemberOfFriendChat(thread, identity.identityKey, {
     text: input.text,
     imageUrl: input.imageUrl,
   });

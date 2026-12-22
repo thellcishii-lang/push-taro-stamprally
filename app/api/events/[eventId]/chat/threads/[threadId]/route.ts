@@ -6,7 +6,11 @@ import { memberIdFromRequest } from '@/lib/event-member-auth';
 import { getEvent } from '@/lib/event-store';
 import {
   CHAT_MESSAGE_LIST_LIMIT,
+  chatPushPreview,
+  exhibitorChatUrl,
   normalizeChatMessageInput,
+  notifyOperatorOfChatMessage,
+  organizerChatUrl,
   shopChatAvailable,
 } from '@/lib/event-chat';
 import { getExhibitor } from '@/lib/event-coupon';
@@ -145,5 +149,23 @@ export async function POST(
     text: input.text,
     imageUrl: input.imageUrl,
   });
+  // 参加店・主催者が閉じていても気づけるようプッシュで知らせる
+  const senderName = thread.memberName?.trim() || '参加者さま';
+  const pushInput = {
+    title: `${senderName}｜チャットにメッセージが届きました`,
+    body: chatPushPreview(input.text, input.imageUrl),
+  };
+  if (thread.pairType === 'member-exhibitor' && thread.exhibitorId) {
+    await notifyOperatorOfChatMessage(
+      eventId,
+      { kind: 'exhibitor', exhibitorId: thread.exhibitorId },
+      { ...pushInput, url: exhibitorChatUrl(eventId) },
+    );
+  } else if (thread.pairType === 'member-organizer') {
+    await notifyOperatorOfChatMessage(eventId, { kind: 'organizer' }, {
+      ...pushInput,
+      url: organizerChatUrl(eventId),
+    });
+  }
   return NextResponse.json({ message });
 }

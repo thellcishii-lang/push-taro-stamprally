@@ -32,6 +32,7 @@
 import { db, messaging } from './firebase-admin';
 import { isPortalEventMuted } from './portal';
 import { subscriberTokens } from './event-register';
+import { relayPortalNotification } from './portal-notify-relay';
 import { SUPPORTED_LOCALES, type Locale } from './i18n';
 import type { SiteChatSettings } from './event-site';
 
@@ -482,20 +483,169 @@ export function shopOpenChatAvailable(
   return chat.shopOpenEnabled && shopChatAvailable(chat, exhibitorChatActive);
 }
 
-// ─── 返信プッシュ通知 ───
+// ─── チャットプッシュ通知 ───
+
+/** 主催者のチャット通知トークンの置き場。 */
+export const OPERATOR_PUSH_TOKENS_COLLECTION = 'operatorPushTokens';
+/** 運営側トークンの保持上限（開く場所ごとに別トークンになるため）。 */
+export const MAX_OPERATOR_PUSH_TOKENS = 5;
+
+/** チャットプッシュの本文プレビュー（画像だけの発言は絵文字で示す）。 */
+export function chatPushPreview(
+  text: string,
+  imageUrl?: string | null,
+): string {
+  const trimmed = text.trim();
+  if (trimmed) return trimmed.slice(0, 80);
+  return imageUrl ? '📷 画像' : '📷';
+}
+
+/** 参加者の問い合わせスレッド画面への相対パス。 */
+export function memberChatThreadUrl(eventId: string, threadId: string): string {
+  return `/e/${eventId}/chat/${threadId}`;
+}
+
+/** 友達チャット画面への相対パス（ラリー文脈は共有ラリーを使う）。 */
+export function friendChatThreadUrl(eventId: string, threadId: string): string {
+  return `/e/${eventId}/chat/member/${threadId}`;
+}
+
+/** 参加店のチャットハブへの相対パス。 */
+export function exhibitorChatUrl(eventId: string): string {
+  return `/e/${eventId}/shop/chat`;
+}
+
+/** 主催者のチャット受信箱への相対パス。 */
+export function organizerChatUrl(eventId: string): string {
+  return `/event-admin/${eventId}/chat`;
+}
+
+/** オープンチャットのルーム画面への相対パス。 */
+export function openChatRoomUrl(eventId: string, roomId: string): string {
+  return `/e/${eventId}/chat/open/${roomId}`;
+}
+
+/**
+ * トークン集合へ新しいトークンを加える（純粋関数）。
+ * 重複は寄せ、上限を超えたら古い順に外す。戻り値は保持する集合と、
+ * 外れたトークン（解除対象）。
+ */
+export function mergePushTokens(
+  existing: readonly string[],
+  token: string,
+  cap: number = MAX_OPERATOR_PUSH_TOKENS,
+): { tokens: string[]; dropped: string[] } {
+  const merged = [...existing.filter((t) => t && t !== token), token];
+  const dropped = merged.slice(0, Math.max(0, merged.length - cap));
+  return { tokens: merged.slice(dropped.length), dropped };
+}
+
+/** 保存値からトークン配列を防御的に読む（文字列以外は捨てる）。 */
+export function parsePushTokens(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter(
+    (v): v is string => typeof v === 'string' && v.length > 0,
+  );
+}
+
+export interface ChatPushInput {
+  title: string;
+  body: string;
+  /** タップ先（相対パス可。SW が origin 基準で解決する）。 */
+  url: string;
+  iconUrl: string;
+  kind: string;
+  eventId: string;
+}
+
+/**
+ * チャットプッシュの FCM メッセージ（純粋関数）。
+ * 配信プッシュ（lib/event-push.ts）と同じ形: data に表示内容を持ち、
+ * iOS は apns の alert で表示する。閉じている間も OS 通知として
+ * 出る形にそろえる。
+ */
+export function buildChatPushMessage(token: string, input: ChatPushInput) {
+  return {
+    token,
+    data: {
+      title: input.title,
+      body: input.body,
+      icon: input.iconUrl,
+      url: input.url,
+      kind: input.kind,
+      eventId: input.eventId,
+    },
+    apns: {
+      payload: {
+        aps: {
+          alert: { title: input.title, body: input.body },
+          sound: 'default',
+          badge: 1,
+          'content-available': 1,
+        },
+      },
+    },
+    android: {
+      priority: 'high' as const,
+      notification: { title: input.title, body: input.body },
+    },
+    webpush: {
+      fcmOptions: { link: input.url },
+    },
+  };
+}
+
+function isInvalidTokenError(error: unknown): boolean {
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code)
+      : '';
+  return (
+    code === 'messaging/registration-token-not-registered' ||
+    code === 'messaging/invalid-registration-token'
+  );
+}
+
+/**
+ * トークン集合へ送り、無効トークンを返す。1件でも届けば true。
+ * 送信失敗は握る（チャット投稿自体は成立させる）。
+ */
+export async function sendChatPushToTokens(
+  tokens: readonly string[],
+  input: ChatPushInput,
+): Promise<{ delivered: boolean; invalidTokens: string[] }> {
+  let delivered = false;
+  const invalidTokens: string[] = [];
+  for (const token of tokens) {
+    try {
+      await messaging.send(buildChatPushMessage(token, input));
+      delivered = true;
+    } catch (error) {
+      if (isInvalidTokenError(error)) {
+        invalidTokens.push(token);
+      } else {
+        console.warn('[chat] チャットプッシュをスキップ:', error);
+      }
+    }
+  }
+  return { delivered, invalidTokens };
+}
 
 /**
  * 問い合わせへの返信を参加者へプッシュで知らせる。
  * 宛先は subscribers/{memberId} の全トークン（開く場所ごとに別）。
- * ポータルで通知オフの端末には送らない。失敗しても返信自体は成立
- * させるため、例外は握って成否だけ返す（呼び出し側は無視してよい）。
- * FCM が無効と返したトークン（アイコン削除などで死んだ分）は
- * 購読レコードから外し、死んだ宛先へ送り続けない。
+ * 本人が通知オフ（pushOptOut）にしている場合と、ポータルで通知オフ
+ * のラリーには送らない（マイポータル分も送らない）。
+ * マイポータルの購読へも中継する（スタンプラリー側のトークンが無くても、
+ * ポータルだけ入れた人にはこちらで届く）。失敗しても返信自体は
+ * 成立させるため、例外は握って成否だけ返す（呼び出し側は無視して
+ * よい）。FCM が無効と返したトークン（アイコン削除などで死んだ分）
+ * は購読レコードから外し、死んだ宛先へ送り続けない。
  */
 export async function notifyMemberOfChatReply(
   eventId: string,
   memberId: string,
-  input: { title: string; body: string },
+  input: { title: string; body: string; url?: string },
 ): Promise<boolean> {
   try {
     const ref = db
@@ -505,38 +655,28 @@ export async function notifyMemberOfChatReply(
       .doc(memberId);
     const snap = await ref.get();
     if (!snap.exists) return false;
-    const tokens = subscriberTokens(snap.data());
-    if (tokens.length === 0) return false;
+    // 本人がこのラリーの通知をオフにしていたら、ポータル分も送らない
+    if (snap.data()?.pushOptOut === true) return false;
     // ミュート判定に失敗したときは送らない側（オフ側）に倒す
     const muted = await isPortalEventMuted(memberId, eventId).catch(
       () => true,
     );
     if (muted) return false;
-    let delivered = false;
-    const invalidTokens: string[] = [];
-    for (const token of tokens) {
-      try {
-        await messaging.send({
-          token,
-          notification: { title: input.title, body: input.body },
-          data: { kind: 'chat-reply', eventId },
-        });
-        delivered = true;
-      } catch (error) {
-        const code =
-          typeof error === 'object' && error !== null && 'code' in error
-            ? String((error as { code?: unknown }).code)
-            : '';
-        if (
-          code === 'messaging/registration-token-not-registered' ||
-          code === 'messaging/invalid-registration-token'
-        ) {
-          invalidTokens.push(token);
-        } else {
-          console.warn('[chat] 返信プッシュをスキップ:', error);
-        }
-      }
-    }
+    const relayed = await relayPortalNotification(memberId, {
+      title: input.title,
+      body: input.body,
+      destinationId: eventId,
+    });
+    const tokens = subscriberTokens(snap.data());
+    if (tokens.length === 0) return relayed;
+    const { delivered, invalidTokens } = await sendChatPushToTokens(tokens, {
+      title: input.title,
+      body: input.body,
+      url: input.url ?? `/e/${eventId}/chat`,
+      iconUrl: '/icon-192x192.png',
+      kind: 'chat-reply',
+      eventId,
+    });
     if (invalidTokens.length > 0) {
       const remaining = tokens.filter(
         (token) => !invalidTokens.includes(token),
@@ -550,9 +690,85 @@ export async function notifyMemberOfChatReply(
           console.warn('[chat] 無効トークンの整理をスキップ:', error),
         );
     }
-    return delivered;
+    return delivered || relayed;
   } catch (error) {
     console.warn('[chat] 返信プッシュをスキップ:', error);
+    return false;
+  }
+}
+
+// ─── 運営側（参加店・主催者）へのチャットプッシュ ───
+
+export type OperatorChatPushTarget =
+  | { kind: 'exhibitor'; exhibitorId: string }
+  | { kind: 'organizer' };
+
+function operatorTokensRef(eventId: string, target: OperatorChatPushTarget) {
+  const eventRef = db.collection('events').doc(eventId);
+  return target.kind === 'exhibitor'
+    ? eventRef.collection('exhibitors').doc(target.exhibitorId)
+    : eventRef.collection(OPERATOR_PUSH_TOKENS_COLLECTION).doc('organizer');
+}
+
+/**
+ * 運営側のチャット通知トークンを登録する。
+ * 参加店は exhibitors/{id} の chatPushTokens、主催者は
+ * operatorPushTokens/organizer の tokens に保持する。
+ */
+export async function registerOperatorChatPushToken(
+  eventId: string,
+  target: OperatorChatPushTarget,
+  token: string,
+): Promise<boolean> {
+  const ref = operatorTokensRef(eventId, target);
+  const snap = await ref.get();
+  if (target.kind === 'exhibitor' && !snap.exists) return false;
+  const field = target.kind === 'exhibitor' ? 'chatPushTokens' : 'tokens';
+  const { tokens } = mergePushTokens(
+    parsePushTokens(snap.data()?.[field]),
+    token,
+  );
+  await ref.set({ [field]: tokens }, { merge: true });
+  return true;
+}
+
+/**
+ * 運営側（参加店・主催者）へチャットの新着をプッシュで知らせる。
+ * トークン未登録なら何もしない。失敗しても投稿自体は成立させる。
+ * 無効トークンは保持集合から外す。
+ */
+export async function notifyOperatorOfChatMessage(
+  eventId: string,
+  target: OperatorChatPushTarget,
+  input: { title: string; body: string; url: string },
+): Promise<boolean> {
+  try {
+    const ref = operatorTokensRef(eventId, target);
+    const snap = await ref.get();
+    if (!snap.exists) return false;
+    const field = target.kind === 'exhibitor' ? 'chatPushTokens' : 'tokens';
+    const tokens = parsePushTokens(snap.data()?.[field]);
+    if (tokens.length === 0) return false;
+    const { delivered, invalidTokens } = await sendChatPushToTokens(tokens, {
+      title: input.title,
+      body: input.body,
+      url: input.url,
+      iconUrl: '/icon-192x192.png',
+      kind: 'chat-message',
+      eventId,
+    });
+    if (invalidTokens.length > 0) {
+      await ref
+        .update({
+          [field]: tokens.filter((token) => !invalidTokens.includes(token)),
+        })
+        .catch((error) =>
+          console.warn('[chat] 無効トークンの整理をスキップ:', error),
+        );
+    }
+    return delivered;
+  } catch (error) {
+    console.warn('[chat] 運営側プッシュをスキップ:', error);
     return false;
   }
 }

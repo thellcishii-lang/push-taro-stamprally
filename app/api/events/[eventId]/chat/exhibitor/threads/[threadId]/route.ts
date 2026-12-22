@@ -6,8 +6,12 @@ import { NextResponse } from 'next/server';
 import { getChatThread } from '@/lib/event-chat-store';
 import {
   CHAT_MESSAGE_LIST_LIMIT,
+  chatPushPreview,
+  memberChatThreadUrl,
   normalizeChatMessageInput,
   notifyMemberOfChatReply,
+  notifyOperatorOfChatMessage,
+  organizerChatUrl,
 } from '@/lib/event-chat';
 import {
   appendChatMessage,
@@ -96,7 +100,14 @@ export async function POST(
   if (thread.memberId) {
     await notifyMemberOfChatReply(eventId, thread.memberId, {
       title: `${session.exhibitor.name}｜チャットに返信がありました`,
-      body: (input.text || '📷').slice(0, 80),
+      body: chatPushPreview(input.text, input.imageUrl),
+      url: memberChatThreadUrl(eventId, thread.id),
+    });
+  } else if (thread.pairType === 'exhibitor-organizer') {
+    await notifyOperatorOfChatMessage(eventId, { kind: 'organizer' }, {
+      title: `${session.exhibitor.name}｜チャットにメッセージが届きました`,
+      body: chatPushPreview(input.text, input.imageUrl),
+      url: organizerChatUrl(eventId),
     });
   }
   return NextResponse.json({ message });
