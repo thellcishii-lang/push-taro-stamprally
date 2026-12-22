@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   requireAiEditKey: vi.fn(),
   getExhibitor: vi.fn(),
+  updateExhibitorLpPage: vi.fn(),
   updateExhibitorBasicInfo: vi.fn(),
   deleteExhibitor: vi.fn(),
   recordAiEditLog: vi.fn(),
@@ -20,6 +21,7 @@ vi.mock('@/lib/event-auth', () => ({
 }));
 vi.mock('@/lib/event-coupon', () => ({
   getExhibitor: mocks.getExhibitor,
+  updateExhibitorLpPage: mocks.updateExhibitorLpPage,
 }));
 vi.mock('@/lib/exhibitor-admin', () => ({
   updateExhibitorBasicInfo: mocks.updateExhibitorBasicInfo,
@@ -43,6 +45,8 @@ const SHOP = {
   delistedAt: null,
   closedAt: null,
   couponPaid: true,
+  lpPage: null,
+  pageStyle: 'basic',
 };
 
 const params = {
@@ -72,6 +76,7 @@ beforeEach(() => {
     ok: true,
     exhibitor: { ...SHOP, name: '八百屋本店' },
   });
+  mocks.updateExhibitorLpPage.mockResolvedValue(undefined);
   mocks.deleteExhibitor.mockResolvedValue({ ok: true });
   mocks.recordAiEditLog.mockResolvedValue(undefined);
 });
@@ -189,5 +194,57 @@ describe('DELETE（参加店の削除）', () => {
       params,
     );
     expect(response.status).toBe(401);
+  });
+});
+
+describe('PATCH（LP風ページ）', () => {
+  it('LP必須スロットが不足したまま pageStyle=lp は 400 + lpMissing で断る', async () => {
+    const response = await PATCH(
+      request('PATCH', {
+        pageStyle: 'lp',
+        lpPage: { catchCopy: '新鮮な野菜を毎日' },
+      }),
+      params,
+    );
+    expect(response.status).toBe(400);
+    const data = await response.json();
+    expect(data.lpMissing).toEqual(['メニュー・価格', '営業時間', 'お店の場所']);
+    expect(mocks.updateExhibitorLpPage).not.toHaveBeenCalled();
+  });
+
+  it('必須スロットがそろえば lpPage と pageStyle を保存する', async () => {
+    const response = await PATCH(
+      request('PATCH', {
+        pageStyle: 'lp',
+        lpPage: {
+          catchCopy: '新鮮な野菜を毎日',
+          shop: {
+            menuItems: [{ name: '野菜セット', price: 800, couponPrice: 700 }],
+            shopInfo: { hours: '9:00〜18:00', location: '駅前商店街' },
+          },
+        },
+      }),
+      params,
+    );
+    expect(response.status).toBe(200);
+    expect(mocks.updateExhibitorLpPage).toHaveBeenCalledWith(
+      EVENT_ID,
+      SHOP_ID,
+      expect.objectContaining({ catchCopy: '新鮮な野菜を毎日' }),
+      'lp',
+    );
+  });
+
+  it('lpPage の形式が不正なら 400 で断る', async () => {
+    const response = await PATCH(
+      request('PATCH', {
+        lpPage: {
+          shop: { menuItems: [{ name: '品', price: 100, couponPrice: 200 }] },
+        },
+      }),
+      params,
+    );
+    expect(response.status).toBe(400);
+    expect(mocks.updateExhibitorLpPage).not.toHaveBeenCalled();
   });
 });

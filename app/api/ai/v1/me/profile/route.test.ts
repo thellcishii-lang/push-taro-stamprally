@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   recordAiEditLog: vi.fn(),
   updateExhibitorChatComment: vi.fn(),
   updateExhibitorChatIconUrl: vi.fn(),
+  updateExhibitorLpPage: vi.fn(),
 }));
 
 vi.mock('@/lib/firebase-admin', () => ({ db: {} }));
@@ -46,6 +47,7 @@ vi.mock('@/lib/event-coupon', async (importOriginal) => {
     ...actual,
     updateExhibitorChatComment: mocks.updateExhibitorChatComment,
     updateExhibitorChatIconUrl: mocks.updateExhibitorChatIconUrl,
+    updateExhibitorLpPage: mocks.updateExhibitorLpPage,
   };
 });
 
@@ -84,6 +86,8 @@ function guard(kind: 'shop' | 'advertiser') {
       name: kind === 'advertiser' ? '協賛社A' : 'お店A',
       chatComment: '現在のひとこと',
       chatIconUrl: null,
+      lpPage: null,
+      pageStyle: 'basic',
     },
   };
 }
@@ -108,6 +112,7 @@ beforeEach(() => {
   mocks.getAdvertiserPageState.mockResolvedValue({
     page: { description: '現在の説明', imageUrl: null, linkUrl: null },
     pageStyle: 'basic',
+    lpPage: null,
   });
   mocks.saveAdvertiserPage.mockImplementation(
     async (
@@ -116,8 +121,10 @@ beforeEach(() => {
       _id: string,
       page: unknown,
       pageStyle: unknown,
-    ) => ({ ok: true, state: { page, pageStyle } }),
+      lpPage?: unknown,
+    ) => ({ ok: true, state: { page, pageStyle, lpPage: lpPage ?? null } }),
   );
+  mocks.updateExhibitorLpPage.mockResolvedValue(undefined);
   mocks.recordAiEditLog.mockResolvedValue(undefined);
 });
 
@@ -180,6 +187,41 @@ describe('PATCH /api/ai/v1/me/profile（参加店）', () => {
     expect(res.status).toBe(400);
     expect(mocks.updateShopProfile).not.toHaveBeenCalled();
   });
+
+  it('LP必須スロットが不足したまま pageStyle=lp は 400 + lpMissing で断る', async () => {
+    const res = await PATCH(
+      patchRequest({
+        pageStyle: 'lp',
+        lpPage: { catchCopy: '焼きたて熱々' },
+      }),
+    );
+    expect(res.status).toBe(400);
+    const body = await res.json();
+    expect(body.lpMissing).toEqual(['メニュー・価格', '営業時間', 'お店の場所']);
+    expect(mocks.updateExhibitorLpPage).not.toHaveBeenCalled();
+  });
+
+  it('必須スロットがそろえば LP風で保存できる', async () => {
+    const res = await PATCH(
+      patchRequest({
+        pageStyle: 'lp',
+        lpPage: {
+          catchCopy: '焼きたて熱々',
+          shop: {
+            menuItems: [{ name: 'たこ焼き8個', price: 600, couponPrice: 500 }],
+            shopInfo: { hours: '11:00〜21:00', location: '駅から徒歩5分' },
+          },
+        },
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(mocks.updateExhibitorLpPage).toHaveBeenCalledWith(
+      EVENT_ID,
+      EXHIBITOR_ID,
+      expect.objectContaining({ catchCopy: '焼きたて熱々' }),
+      'lp',
+    );
+  });
 });
 
 describe('PATCH /api/ai/v1/me/profile（協賛）', () => {
@@ -188,7 +230,7 @@ describe('PATCH /api/ai/v1/me/profile（協賛）', () => {
   });
 
   it('pageStyle だけの変更も保存できる（現在ページは維持）', async () => {
-    const res = await PATCH(patchRequest({ pageStyle: 'lp' }));
+    const res = await PATCH(patchRequest({ pageStyle: 'basic' }));
     expect(res.status).toBe(200);
     expect(mocks.saveAdvertiserPage).toHaveBeenCalledTimes(1);
     const [, eventId, exhibitorId, page, pageStyle] =
@@ -196,9 +238,45 @@ describe('PATCH /api/ai/v1/me/profile（協賛）', () => {
     expect(eventId).toBe(EVENT_ID);
     expect(exhibitorId).toBe(EXHIBITOR_ID);
     expect(page.description).toBe('現在の説明');
-    expect(pageStyle).toBe('lp');
+    expect(pageStyle).toBe('basic');
+    const body = await res.json();
+    expect(body.profile.pageStyle).toBe('basic');
+  });
+
+  it('LP必須スロットが不足したまま pageStyle=lp は 400 + lpMissing で断る', async () => {
+    const res = await PATCH(patchRequest({ pageStyle: 'lp' }));
+    expect(res.status).toBe(400);
+    const body = await res.json();
+    expect(body.lpMissing).toEqual([
+      'キャッチコピー',
+      '魅力・特長',
+      '料金プラン・価格',
+      'アクセス情報',
+      '問い合わせ先',
+    ]);
+    expect(mocks.saveAdvertiserPage).not.toHaveBeenCalled();
+  });
+
+  it('必須スロットがそろえば LP風で保存できる', async () => {
+    const res = await PATCH(
+      patchRequest({
+        pageStyle: 'lp',
+        lpPage: {
+          catchCopy: '静かな山あいの湯宿',
+          advertiser: {
+            benefits: [{ title: '源泉かけ流し', body: '泉温42℃の湯' }],
+            plans: [{ name: '1泊2食', price: 12000, unit: '1名' }],
+            access: { transport: '駅からバス15分' },
+            cta: { buttonUrl: 'https://example.com/reserve' },
+          },
+        },
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(mocks.saveAdvertiserPage).toHaveBeenCalledTimes(1);
     const body = await res.json();
     expect(body.profile.pageStyle).toBe('lp');
+    expect(body.profile.lpMissing).toEqual([]);
   });
 
   it('広告主ページの部分変更は現在値に重ねる', async () => {

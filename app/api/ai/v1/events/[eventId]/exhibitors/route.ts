@@ -31,6 +31,8 @@ function toAiExhibitor(exhibitor: EventExhibitor) {
     delistedAt: exhibitor.delistedAt,
     closedAt: exhibitor.closedAt,
     couponPaid: exhibitor.couponPaid,
+    pageStyle: exhibitor.pageStyle,
+    lpPage: exhibitor.lpPage,
   };
 }
 

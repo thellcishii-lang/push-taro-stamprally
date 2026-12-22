@@ -110,3 +110,804 @@
   flex-shrink: 0;
   box-sizing: border-box;
 }
+/*
+ * LP風ページ（店舗 ShopLpPageView / 広告主 AdvertiserLpPageView）。
+ * 2026-12-21 の LP モック（lp-mock-2026-12-21.html）の意匠を
+ * `lpp-` プレフィックスのスコープ付きクラスへ移植したもの。
+ * 親は adContainerStyle（padding 16px・最大幅480px）で、PageHero と
+ * 同じくマイナスマージンで左右と上下を端まで広げて全幅にする。
+ * プレビュー（PreviewOverlay のスクロール領域）の中でも同じ形になる。
+ * 配色: 深紅 #8e1f1f / #6d1414、生成り #faf3e7、金 #c9a24b。
+ * 見出しは明朝（モックのフォントスタック）。
+ */
+.lp-reveal {
+  opacity: 0;
+  transform: translateY(26px);
+  transition: opacity 0.8s cubic-bezier(0.22, 0.61, 0.21, 1),
+    transform 0.8s cubic-bezier(0.22, 0.61, 0.21, 1);
+}
+.lp-reveal.is-visible {
+  opacity: 1;
+  transform: none;
+}
+.lp-reveal--d1 { transition-delay: 0.08s; }
+.lp-reveal--d2 { transition-delay: 0.16s; }
+.lp-reveal--d3 { transition-delay: 0.24s; }
+
+.lpp-root {
+  --lpp-crimson: #8e1f1f;
+  --lpp-crimson-d: #6d1414;
+  --lpp-crimson-l: #b23a2e;
+  --lpp-kinari: #faf3e7;
+  --lpp-paper: #fffdf8;
+  --lpp-gold: #c9a24b;
+  --lpp-gold-l: #e6c87a;
+  --lpp-ink: #2b2118;
+  --lpp-ink-2: #5c4f42;
+  --lpp-ink-3: #8a7a68;
+  --lpp-line: #e7dcc6;
+  --lpp-serif: "Hiragino Mincho ProN", "Yu Mincho", "YuMincho",
+    "Noto Serif JP", serif;
+  --lpp-sans: "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Yu Gothic",
+    "Noto Sans JP", sans-serif;
+  margin: -16px -16px -32px;
+  background: var(--lpp-kinari);
+  color: var(--lpp-ink);
+  font-family: var(--lpp-sans);
+  -webkit-font-smoothing: antialiased;
+}
+.lpp-root *,
+.lpp-root *::before,
+.lpp-root *::after {
+  box-sizing: border-box;
+}
+
+/* 共通部品 */
+.lpp-eyebrow {
+  font-size: 10.5px;
+  letter-spacing: 0.34em;
+  color: var(--lpp-gold);
+  font-weight: 700;
+  text-transform: uppercase;
+  margin: 0;
+}
+.lpp-sec {
+  padding: 44px 22px;
+}
+.lpp-sec--tight {
+  padding-top: 0;
+}
+.lpp-sec-head {
+  margin-bottom: 22px;
+}
+.lpp-sec-title {
+  font-family: var(--lpp-serif);
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  line-height: 1.35;
+  margin: 8px 0 0;
+}
+.lpp-rule {
+  width: 44px;
+  height: 2px;
+  background: var(--lpp-gold);
+  margin-top: 12px;
+}
+.lpp-lead {
+  font-size: 13.5px;
+  line-height: 1.95;
+  color: var(--lpp-ink-2);
+  white-space: pre-wrap;
+  margin: 0;
+}
+.lpp-lead--note {
+  font-size: 12px;
+}
+.lpp-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  text-decoration: none;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  border-radius: 12px;
+  font-family: var(--lpp-sans);
+  text-align: center;
+}
+.lpp-btn--coupon {
+  background: linear-gradient(180deg, #c73e2c, #9c2418);
+  color: #ffffff;
+  font-size: 14px;
+  padding: 13px 16px;
+  box-shadow: 0 8px 20px rgba(156, 36, 24, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+.lpp-btn--gold {
+  background: linear-gradient(180deg, var(--lpp-gold-l), var(--lpp-gold));
+  color: #3d2c0c;
+  font-size: 14px;
+  padding: 14px 16px;
+  box-shadow: 0 8px 20px rgba(160, 120, 40, 0.35);
+}
+.lpp-btn--light {
+  background: #ffffff;
+  color: var(--lpp-crimson-d);
+  font-size: 14px;
+  padding: 13px 16px;
+}
+.lpp-btn--ghost-light {
+  background: rgba(255, 255, 255, 0.12);
+  border: 1.5px solid rgba(255, 255, 255, 0.5);
+  color: #ffffff;
+  font-size: 13px;
+  padding: 12px 16px;
+}
+.lpp-price-old {
+  color: var(--lpp-ink-3);
+  text-decoration: line-through;
+  font-size: 12.5px;
+}
+.lpp-price-new {
+  color: var(--lpp-crimson);
+  font-weight: 800;
+}
+.lpp-tag {
+  display: inline-block;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--lpp-crimson);
+  color: #ffffff;
+  vertical-align: middle;
+}
+.lpp-tag--gold {
+  background: var(--lpp-gold);
+  color: #3d2c0c;
+}
+.lpp-backrow {
+  padding: 14px 22px 0;
+}
+.lpp-backlink {
+  display: inline-block;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--lpp-crimson);
+  text-decoration: none;
+}
+
+/* ヒーロー */
+.lpp-hero {
+  position: relative;
+  min-height: 560px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  color: #ffffff;
+  overflow: hidden;
+  background: linear-gradient(160deg, #7a3b1e, #2c1509 75%);
+}
+.lpp-hero--ad {
+  min-height: 520px;
+  background: linear-gradient(180deg, #2e3d46, #22362f 80%);
+}
+.lpp-hero-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  animation: advertiser-lp-hero 2.4s ease-out both;
+}
+.lpp-hero-shade {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    rgba(20, 8, 4, 0.18) 0%,
+    rgba(20, 8, 4, 0.05) 34%,
+    rgba(24, 9, 4, 0.78) 78%,
+    rgba(24, 9, 4, 0.94) 100%
+  );
+}
+.lpp-hero--ad .lpp-hero-shade {
+  background: linear-gradient(
+    180deg,
+    rgba(16, 26, 30, 0.25),
+    rgba(16, 26, 30, 0.05) 36%,
+    rgba(18, 28, 26, 0.82) 80%,
+    rgba(18, 28, 26, 0.95)
+  );
+}
+.lpp-hero-top {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 4;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  padding: 18px 18px 0;
+}
+.lpp-hero-badge {
+  background: rgba(250, 243, 231, 0.94);
+  color: var(--lpp-crimson-d);
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  padding: 6px 10px;
+  border-radius: 6px;
+}
+.lpp-hero-body {
+  position: relative;
+  z-index: 4;
+  padding: 0 22px 26px;
+}
+.lpp-hero-kicker {
+  font-size: 11px;
+  letter-spacing: 0.3em;
+  color: var(--lpp-gold-l);
+  font-weight: 700;
+  margin: 0;
+}
+.lpp-hero-title {
+  font-family: var(--lpp-serif);
+  font-size: 40px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  line-height: 1.2;
+  margin: 10px 0 8px;
+  text-shadow: 0 4px 22px rgba(0, 0, 0, 0.45);
+}
+.lpp-hero--ad .lpp-hero-title {
+  font-size: 34px;
+}
+.lpp-hero-catch {
+  font-family: var(--lpp-serif);
+  font-size: 16px;
+  line-height: 1.75;
+  letter-spacing: 0.05em;
+  color: #fdf6e3;
+  margin: 0;
+  white-space: pre-wrap;
+}
+.lpp-hero-meta {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 16px;
+}
+.lpp-hero-meta span {
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 235, 190, 0.45);
+  backdrop-filter: blur(3px);
+  font-size: 11px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  letter-spacing: 0.04em;
+}
+.lpp-hero-price {
+  margin-top: 18px;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.lpp-hero-price-now {
+  font-family: var(--lpp-serif);
+  font-size: 30px;
+  font-weight: 800;
+  color: #ffd75e;
+}
+.lpp-hero-price-was {
+  color: rgba(255, 255, 255, 0.75);
+  text-decoration: line-through;
+  font-size: 14px;
+}
+.lpp-hero-price-note {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+/* 店舗: こだわり3点 */
+.lpp-points {
+  display: grid;
+  background: var(--lpp-paper);
+  border-bottom: 1px solid var(--lpp-line);
+}
+.lpp-point {
+  padding: 18px 10px;
+  text-align: center;
+  border-right: 1px solid var(--lpp-line);
+}
+.lpp-point:last-child {
+  border-right: none;
+}
+.lpp-point-n {
+  font-family: var(--lpp-serif);
+  color: var(--lpp-gold);
+  font-size: 12px;
+  letter-spacing: 0.2em;
+  margin: 0;
+}
+.lpp-point-t {
+  font-weight: 800;
+  font-size: 12.5px;
+  margin: 5px 0 3px;
+  letter-spacing: 0.03em;
+}
+.lpp-point-s {
+  font-size: 10.5px;
+  color: var(--lpp-ink-3);
+  line-height: 1.5;
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+/* 店舗: お品書き */
+.lpp-menu-item {
+  background: var(--lpp-paper);
+  border: 1px solid var(--lpp-line);
+  border-radius: 16px;
+  overflow: hidden;
+  margin-bottom: 18px;
+  box-shadow: 0 6px 18px rgba(90, 60, 20, 0.07);
+}
+.lpp-menu-img {
+  width: 100%;
+  height: 190px;
+  object-fit: cover;
+  display: block;
+}
+.lpp-menu-body {
+  padding: 16px 16px 18px;
+}
+.lpp-menu-name {
+  font-family: var(--lpp-serif);
+  font-size: 18px;
+  letter-spacing: 0.05em;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.lpp-menu-desc {
+  font-size: 12.5px;
+  line-height: 1.8;
+  color: var(--lpp-ink-2);
+  margin: 7px 0 0;
+  white-space: pre-wrap;
+}
+.lpp-menu-price {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--lpp-line);
+  flex-wrap: wrap;
+}
+.lpp-menu-price-now {
+  font-size: 21px;
+}
+.lpp-menu-off {
+  margin-left: auto;
+  background: #fbe9e4;
+  color: var(--lpp-crimson);
+  font-size: 11px;
+  font-weight: 800;
+  padding: 4px 8px;
+  border-radius: 6px;
+}
+
+/* 店舗: ストーリー */
+.lpp-story {
+  background: linear-gradient(180deg, #fff8ea, var(--lpp-kinari));
+  border-top: 1px solid var(--lpp-line);
+  border-bottom: 1px solid var(--lpp-line);
+}
+.lpp-story-img {
+  width: 100%;
+  height: 210px;
+  object-fit: cover;
+  border-radius: 14px;
+  display: block;
+  margin-bottom: 18px;
+}
+.lpp-story-quote {
+  font-family: var(--lpp-serif);
+  font-size: 16px;
+  line-height: 2;
+  letter-spacing: 0.04em;
+  color: var(--lpp-ink);
+  border-left: 3px solid var(--lpp-gold);
+  padding-left: 14px;
+  margin: 16px 0;
+  white-space: pre-wrap;
+}
+.lpp-story-owner {
+  font-size: 11.5px;
+  color: var(--lpp-ink-3);
+  letter-spacing: 0.06em;
+  margin: 12px 0 0;
+}
+
+/* 店舗: ギャラリー */
+.lpp-gallery {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.lpp-gallery-img {
+  width: 100%;
+  height: 132px;
+  object-fit: cover;
+  border-radius: 12px;
+  display: block;
+}
+.lpp-gallery-img--wide {
+  grid-column: 1 / -1;
+  height: 170px;
+}
+.lpp-gallery-wide {
+  grid-column: 1 / -1;
+}
+
+/* 情報テーブル（出店情報・アクセス共通） */
+.lpp-info {
+  background: var(--lpp-paper);
+  border: 1px solid var(--lpp-line);
+  border-radius: 14px;
+  overflow: hidden;
+  margin: 0;
+}
+.lpp-info-row {
+  display: flex;
+  gap: 14px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--lpp-line);
+  font-size: 13px;
+  line-height: 1.7;
+}
+.lpp-info-row:last-child {
+  border-bottom: none;
+}
+.lpp-info-dt {
+  flex: 0 0 86px;
+  font-weight: 800;
+  color: var(--lpp-crimson-d);
+  letter-spacing: 0.05em;
+}
+.lpp-info-dd {
+  color: var(--lpp-ink-2);
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* 店舗: クーポンカード */
+.lpp-coupon-card {
+  background: linear-gradient(150deg, #a6261f, #6d1414);
+  color: #ffffff;
+  border-radius: 18px;
+  padding: 24px 20px;
+  position: relative;
+  overflow: hidden;
+}
+.lpp-coupon-card::before {
+  content: "";
+  position: absolute;
+  right: -34px;
+  top: -34px;
+  width: 130px;
+  height: 130px;
+  border-radius: 50%;
+  border: 22px solid rgba(230, 200, 122, 0.22);
+}
+.lpp-coupon-kicker {
+  font-size: 10.5px;
+  letter-spacing: 0.3em;
+  color: var(--lpp-gold-l);
+  font-weight: 700;
+  margin: 0;
+}
+.lpp-coupon-title {
+  font-family: var(--lpp-serif);
+  font-size: 22px;
+  letter-spacing: 0.06em;
+  margin: 8px 0 6px;
+  line-height: 1.5;
+}
+.lpp-coupon-price {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin: 10px 0 4px;
+  flex-wrap: wrap;
+}
+.lpp-coupon-price-now {
+  font-family: var(--lpp-serif);
+  font-size: 34px;
+  font-weight: 800;
+  color: #ffd75e;
+}
+.lpp-coupon-price-was {
+  color: rgba(255, 255, 255, 0.7);
+  text-decoration: line-through;
+}
+.lpp-coupon-terms {
+  font-size: 11px;
+  line-height: 1.8;
+  color: rgba(255, 255, 255, 0.85);
+  white-space: pre-wrap;
+  margin: 0;
+}
+.lpp-coupon-card .lpp-btn {
+  margin-top: 16px;
+  width: 100%;
+  position: relative;
+  z-index: 2;
+}
+.lpp-coupon-extra {
+  margin-top: 14px;
+  background: var(--lpp-paper);
+  border: 1px solid var(--lpp-line);
+  border-radius: 14px;
+  padding: 14px 16px;
+}
+.lpp-coupon-extra-title {
+  font-size: 14.5px;
+  font-weight: 800;
+  margin: 0;
+}
+.lpp-coupon-extra-desc {
+  font-size: 12.5px;
+  line-height: 1.75;
+  color: var(--lpp-ink-2);
+  margin: 5px 0 0;
+  white-space: pre-wrap;
+}
+
+/* 店舗: チャット */
+.lpp-chat {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* 店舗: スロットが薄いときの紹介フォールバック */
+.lpp-intro-img {
+  width: 100%;
+  border-radius: 14px;
+  display: block;
+  margin-bottom: 12px;
+}
+.lpp-intro-text {
+  font-size: 14px;
+  line-height: 1.85;
+  color: var(--lpp-ink-2);
+  white-space: pre-wrap;
+  margin: 0 0 18px;
+}
+
+/* 下部固定バー */
+.lpp-sticky {
+  position: sticky;
+  bottom: 0;
+  z-index: 60;
+  background: rgba(255, 253, 248, 0.96);
+  backdrop-filter: blur(6px);
+  border-top: 1px solid var(--lpp-line);
+  padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-shadow: 0 -8px 24px rgba(90, 60, 20, 0.12);
+}
+.lpp-sticky-price {
+  line-height: 1.25;
+  flex-shrink: 0;
+}
+.lpp-sticky-label {
+  font-size: 10px;
+  color: var(--lpp-ink-3);
+  letter-spacing: 0.05em;
+  margin: 0;
+}
+.lpp-sticky-now {
+  font-size: 19px;
+}
+.lpp-sticky .lpp-btn {
+  flex: 1;
+}
+
+/* フッター */
+.lpp-footer {
+  background: #2c1a10;
+  color: #e9dcc0;
+  text-align: center;
+  padding: 30px 22px 36px;
+}
+.lpp-footer--ad {
+  background: #22362f;
+}
+.lpp-footer-name {
+  font-family: var(--lpp-serif);
+  font-size: 19px;
+  letter-spacing: 0.14em;
+  color: #ffffff;
+  margin: 0;
+}
+.lpp-footer-sub {
+  font-size: 11px;
+  line-height: 1.9;
+  color: #bfae8e;
+  margin: 8px 0 0;
+  white-space: pre-wrap;
+}
+
+/* 広告主: 魅力 */
+.lpp-benefit {
+  margin-bottom: 34px;
+}
+.lpp-benefit:last-child {
+  margin-bottom: 0;
+}
+.lpp-benefit-img {
+  width: 100%;
+  height: 215px;
+  object-fit: cover;
+  border-radius: 16px;
+  display: block;
+  margin-bottom: 16px;
+}
+.lpp-benefit-no {
+  font-family: var(--lpp-serif);
+  color: var(--lpp-gold);
+  font-size: 13px;
+  letter-spacing: 0.28em;
+  margin: 0;
+}
+.lpp-benefit-title {
+  font-family: var(--lpp-serif);
+  font-size: 20px;
+  letter-spacing: 0.05em;
+  margin: 6px 0 8px;
+  line-height: 1.5;
+}
+.lpp-benefit-body {
+  font-size: 13px;
+  line-height: 1.95;
+  color: var(--lpp-ink-2);
+  white-space: pre-wrap;
+  margin: 0;
+}
+.lpp-benefit-tags {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+.lpp-benefit-tags span {
+  background: #f3ead2;
+  border: 1px solid var(--lpp-line);
+  font-size: 11px;
+  padding: 5px 9px;
+  border-radius: 999px;
+  color: #6d5a34;
+  letter-spacing: 0.03em;
+}
+
+/* 広告主: 料金プラン */
+.lpp-plans {
+  background: var(--lpp-paper);
+  border: 1px solid var(--lpp-line);
+  border-radius: 16px;
+  overflow: hidden;
+  box-shadow: 0 6px 18px rgba(90, 60, 20, 0.07);
+}
+.lpp-plan {
+  padding: 18px 16px;
+  border-bottom: 1px solid var(--lpp-line);
+}
+.lpp-plan:last-child {
+  border-bottom: none;
+}
+.lpp-plan--rec {
+  background: linear-gradient(180deg, #fff6df, #fffdf8);
+}
+.lpp-plan-name {
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  margin: 0;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.lpp-plan-desc {
+  font-size: 12px;
+  line-height: 1.8;
+  color: var(--lpp-ink-2);
+  margin: 6px 0 0;
+  white-space: pre-wrap;
+}
+.lpp-plan-price {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 10px;
+  flex-wrap: wrap;
+}
+.lpp-plan-amt {
+  font-family: var(--lpp-serif);
+  font-size: 24px;
+  font-weight: 800;
+  color: var(--lpp-crimson);
+}
+.lpp-plan-unit {
+  font-size: 11px;
+  color: var(--lpp-ink-3);
+}
+
+/* 広告主: CTA */
+.lpp-adcta {
+  background: linear-gradient(160deg, #37504a, #22362f);
+  color: #ffffff;
+  border-radius: 18px;
+  padding: 26px 20px;
+  text-align: center;
+}
+.lpp-adcta-title {
+  font-family: var(--lpp-serif);
+  font-size: 21px;
+  letter-spacing: 0.06em;
+  line-height: 1.6;
+  margin: 0;
+}
+.lpp-adcta-body {
+  font-size: 12px;
+  line-height: 1.9;
+  color: rgba(255, 255, 255, 0.85);
+  margin: 10px 0 18px;
+  white-space: pre-wrap;
+}
+.lpp-adcta .lpp-btn {
+  width: 100%;
+  margin-bottom: 10px;
+}
+.lpp-adcta-tel {
+  font-family: var(--lpp-serif);
+  font-size: 20px;
+  letter-spacing: 0.08em;
+  color: #ffd75e;
+  margin-top: 8px;
+  text-decoration: none;
+  display: inline-block;
+}
+.lpp-adcta-mail {
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.9);
+  text-decoration: none;
+  display: inline-block;
+  margin-top: 6px;
+  word-break: break-all;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lp-reveal {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+  .lpp-hero-img {
+    animation: none;
+  }
+}

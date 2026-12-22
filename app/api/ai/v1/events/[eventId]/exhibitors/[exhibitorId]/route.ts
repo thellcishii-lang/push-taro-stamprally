@@ -3,10 +3,13 @@
 // 編集・削除は管理画面とまったく同じ経路
 // （lib/exhibitor-admin.ts の updateExhibitorBasicInfo /
 // deleteExhibitor）を通す:
-// - 編集（PATCH）: 名前・メールアドレスだけ。アクセスコードには
-//   触れない。メールが他の参加店と競合したら 409。種類（kind）の
-//   変更とチェックポイント設定（番号・スタンプ認証方法）は
+// - 編集（PATCH）: 名前・メールアドレスと、ページの形（pageStyle）・
+//   LP風ページのスロット（lpPage。lib/event-lp-page.ts）。
+//   アクセスコードには触れない。メールが他の参加店と競合したら 409。
+//   種類（kind）の変更とチェックポイント設定（番号・スタンプ認証方法）は
 //   管理画面だけ（AI編集では受け付けない）。
+//   pageStyle を 'lp' にする（結果として 'lp' になる）ときは、
+//   LP必須スロットがそろっていないと 400 で断る（不足は lpMissing）。
 // - 削除（DELETE）: クーポン・スタンプ・レビュー・支払い等の履歴が
 //   ある参加店は lib 側で 409（理由 blockers 付き）。取り消せない
 //   操作のため、主催者の確認（confirmed: true）が無ければ実行しない。
@@ -15,7 +18,15 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/firebase-admin';
 import { requireAiEditKey } from '@/lib/event-auth';
-import { getExhibitor, type EventExhibitor } from '@/lib/event-coupon';
+import {
+  getExhibitor,
+  updateExhibitorLpPage,
+  type EventExhibitor,
+} from '@/lib/event-coupon';
+import {
+  missingLpSlots,
+  normalizeLpPageInput,
+} from '@/lib/event-lp-page';
 import {
   deleteExhibitor,
   updateExhibitorBasicInfo,
@@ -34,6 +45,9 @@ function toAiExhibitor(exhibitor: EventExhibitor) {
     delistedAt: exhibitor.delistedAt,
     closedAt: exhibitor.closedAt,
     couponPaid: exhibitor.couponPaid,
+    pageStyle: exhibitor.pageStyle,
+    lpPage: exhibitor.lpPage,
+    lpMissing: missingLpSlots(exhibitor.lpPage, 'shop'),
   };
 }
 
@@ -108,6 +122,52 @@ export async function PATCH(
     );
   }
 
+  // LP風ページ（pageStyle / lpPage）: 結果として 'lp' になるときは
+  // 必須スロットがそろっていないと 400 で断る（不足は lpMissing で返す）
+  const wantsLpChange = body.lpPage !== undefined || body.pageStyle !== undefined;
+  let nextLpPage = exhibitor.lpPage;
+  let nextPageStyle = exhibitor.pageStyle;
+  if (wantsLpChange) {
+    if (
+      body.pageStyle !== undefined &&
+      body.pageStyle !== 'basic' &&
+      body.pageStyle !== 'lp'
+    ) {
+      return NextResponse.json(
+        { error: 'pageStyle は basic か lp のどちらかで送ってください。' },
+        { status: 400 },
+      );
+    }
+    try {
+      if (body.lpPage !== undefined) {
+        nextLpPage = normalizeLpPageInput(body.lpPage, 'shop');
+      }
+    } catch (error) {
+      return NextResponse.json(
+        {
+          error:
+            error instanceof Error ? error.message : 'LPページの形式が不正です',
+        },
+        { status: 400 },
+      );
+    }
+    if (body.pageStyle !== undefined) {
+      nextPageStyle = body.pageStyle as 'basic' | 'lp';
+    }
+    if (nextPageStyle === 'lp') {
+      const missing = missingLpSlots(nextLpPage, 'shop');
+      if (missing.length > 0) {
+        return NextResponse.json(
+          {
+            error: `LP風ページの必須項目が不足しています: ${missing.join('、')}。不足分をお店の人に確認してから、そろえて送り直してください。`,
+            lpMissing: missing,
+          },
+          { status: 400 },
+        );
+      }
+    }
+  }
+
   const result = await updateExhibitorBasicInfo(eventId, exhibitorId, {
     name: body.name,
     email: body.email,
@@ -118,7 +178,13 @@ export async function PATCH(
       { status: result.status },
     );
   }
-  const summary = `参加店の基本情報を更新しました（「${result.exhibitor.name}」）`;
+  if (wantsLpChange) {
+    await updateExhibitorLpPage(eventId, exhibitorId, nextLpPage, nextPageStyle);
+  }
+  const updated = wantsLpChange
+    ? { ...result.exhibitor, lpPage: nextLpPage, pageStyle: nextPageStyle }
+    : result.exhibitor;
+  const summary = `参加店の基本情報を更新しました（「${updated.name}」）`;
   await recordAiEditLog(db, eventId, {
     keyId: guard.keyId,
     keyLabel: guard.keyLabel,
@@ -127,7 +193,7 @@ export async function PATCH(
     summary,
   });
   return NextResponse.json({
-    exhibitor: toAiExhibitor(result.exhibitor),
+    exhibitor: toAiExhibitor(updated),
     summary,
   });
 }

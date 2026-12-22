@@ -312,6 +312,8 @@ describe('findCheckpointNumberConflict（番号の重複）', () => {
     couponPaid: false,
       chatComment: '',
     chatIconUrl: null,
+    lpPage: null,
+    pageStyle: 'basic',
   };
   it('他のチェックポイントが同じ番号を持てば重複', () => {
     const conflict = findCheckpointNumberConflict([base], 'cp-b', 2);

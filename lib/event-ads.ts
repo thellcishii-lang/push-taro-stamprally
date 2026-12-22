@@ -46,6 +46,7 @@ import {
   type AdvertiserPage,
   type AdvertiserPageStyle,
 } from './event-advertiser';
+import { parseLpPage, type ExhibitorLpPage } from './event-lp-page';
 import {
   BILLING_PAYMENTS_COLLECTION,
   createStripeClient,
@@ -1359,6 +1360,8 @@ export interface PublicAdvertiser {
   imageUrl: string | null;
   linkUrl: string | null;
   pageStyle: AdvertiserPageStyle;
+  /** LP風ページのスロット（未設定は null） */
+  lpPage: ExhibitorLpPage | null;
   /** 掲載中の広告（広告ページへの導線用）。無ければ null */
   ad: PublicAd | null;
 }
@@ -1366,6 +1369,7 @@ export interface PublicAdvertiser {
 export interface AdvertiserPageState {
   page: AdvertiserPage;
   pageStyle: AdvertiserPageStyle;
+  lpPage: ExhibitorLpPage | null;
 }
 
 /** 自分の広告主ページ（未設定なら空＋ベーシック）。 */
@@ -1378,6 +1382,7 @@ export async function getAdvertiserPageState(
   return {
     page: parseAdvertiserPage(snap.data()?.advertiserPage),
     pageStyle: parseAdvertiserPageStyle(snap.data()?.pageStyle),
+    lpPage: parseLpPage(snap.data()?.lpPage, 'advertiser'),
   };
 }
 
@@ -1392,6 +1397,7 @@ export async function saveAdvertiserPage(
   exhibitorId: string,
   page: AdvertiserPage,
   pageStyle: AdvertiserPageStyle,
+  lpPage?: ExhibitorLpPage | null,
 ): Promise<SaveAdvertiserPageResult> {
   const ref = exhibitorRef(db, eventId, exhibitorId);
   const snap = await ref.get();
@@ -1405,8 +1411,23 @@ export async function saveAdvertiserPage(
       error: '広告主ページは広告主アカウントだけが編集できます',
     };
   }
-  await ref.update({ advertiserPage: page, pageStyle });
-  return { ok: true, state: { page, pageStyle } };
+  await ref.update({
+    advertiserPage: page,
+    pageStyle,
+    // lpPage は送られたときだけ差し替える（未指定は既存を保持）
+    ...(lpPage !== undefined ? { lpPage } : {}),
+  });
+  return {
+    ok: true,
+    state: {
+      page,
+      pageStyle,
+      lpPage:
+        lpPage !== undefined
+          ? lpPage
+          : parseLpPage(snap.data()?.lpPage, 'advertiser'),
+    },
+  };
 }
 
 /**
@@ -1431,6 +1452,7 @@ export async function listPublicAdvertisers(
       imageUrl: state.page.imageUrl,
       linkUrl: state.page.linkUrl,
       pageStyle: state.pageStyle,
+      lpPage: state.lpPage,
       ad,
     });
   }

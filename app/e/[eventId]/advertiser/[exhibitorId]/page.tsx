@@ -14,6 +14,8 @@ import {
   AdvertiserPageView,
   type PublicAdvertiserView,
 } from '@/components/AdvertiserViews';
+import AdvertiserLpPageView from '@/components/AdvertiserLpPageView';
+import { hasAdvertiserLpContent } from '@/lib/event-lp-page';
 
 const containerStyle: React.CSSProperties = {
   padding: '16px 16px 32px',
@@ -31,6 +33,7 @@ export default function AdvertiserPage() {
   const { eventId, exhibitorId } = params;
   const [locale, setLocale] = useState<Locale>(DEFAULT_LOCALE);
   const [themeColor, setThemeColor] = useState<string | null>(null);
+  const [eventName, setEventName] = useState('');
   const [advertiser, setAdvertiser] = useState<PublicAdvertiserView | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'missing' | 'failed'>(
     'loading',
@@ -50,6 +53,9 @@ export default function AdvertiserPage() {
           setLocale(normalizeLocale(data.event?.defaultLocale));
           if (typeof data.event?.themeColor === 'string') {
             setThemeColor(data.event.themeColor);
+          }
+          if (typeof data.event?.name === 'string') {
+            setEventName(data.event.name);
           }
         }
         if (!advertisersRes.ok) throw new Error('advertisers load failed');
@@ -102,13 +108,23 @@ export default function AdvertiserPage() {
           </p>
         </>
       )}
-      {state === 'ready' && advertiser && (
-        <AdvertiserPageView
-          eventId={eventId}
-          locale={locale}
-          advertiser={advertiser}
-        />
-      )}
+      {state === 'ready' &&
+        advertiser &&
+        (advertiser.pageStyle === 'lp' &&
+        hasAdvertiserLpContent(advertiser.lpPage) ? (
+          <AdvertiserLpPageView
+            eventId={eventId}
+            locale={locale}
+            eventName={eventName}
+            advertiser={advertiser}
+          />
+        ) : (
+          <AdvertiserPageView
+            eventId={eventId}
+            locale={locale}
+            advertiser={advertiser}
+          />
+        ))}
       <PoweredByFooter />
     </main>
   );
