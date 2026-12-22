@@ -237,22 +237,44 @@ export async function notifyMemberOfFriendChat(
       ref: ReturnType<typeof subscriberRef>;
       tokens: string[];
     }[] = [];
-    // 中継の宛先として使えるラリー（ミュート・通知オフでないもの）
+    // 共有ラリーはスレッド作成時の控えだけに頼らない。作成時に
+    // 参加先の記録が揃っていなかったり、後から同じラリーへ
+    // 参加したりすると控えが空・古いままになり、プッシュが
+    // 一切飛ばなくなるため、送信時に引き直して合わせる。
+    const currentShared = await findSharedEventIds(
+      senderMemberId,
+      recipientId,
+    ).catch(() => [] as string[]);
+    const candidateEventIds = [
+      ...new Set([...thread.sharedEventIds, ...currentShared]),
+    ];
+    // 中継の宛先として使えるラリー（ミュート・通知オフでないもの）。
+    // 購読レコードが無いラリーでも中継先には使える（ポータルだけ
+    // 入れた人に届けるため）。通知オフはレコードがある場合だけ判定。
     let relayEventId: string | null = null;
-    for (const eventId of thread.sharedEventIds) {
+    for (const eventId of candidateEventIds) {
       const muted = await isPortalEventMuted(recipientId, eventId).catch(
         () => false,
       );
       if (muted) continue;
       const ref = subscriberRef(eventId, recipientId);
       const snap = await ref.get();
-      if (!snap.exists) continue;
       if (snap.data()?.pushOptOut === true) continue;
       if (!relayEventId) relayEventId = eventId;
+      if (!snap.exists) continue;
       const tokens = subscriberTokens(snap.data());
       if (tokens.length > 0) perEvent.push({ eventId, ref, tokens });
     }
-    if (!relayEventId) return false;
+    if (!relayEventId) {
+      console.warn(
+        '[chat] 友達チャットプッシュの宛先なし:',
+        JSON.stringify({
+          sharedEventIds: thread.sharedEventIds,
+          currentShared,
+        }),
+      );
+      return false;
+    }
     const title = `${senderName}｜チャットにメッセージが届きました`;
     const body = chatPushPreview(input.text, input.imageUrl);
     // マイポータルの購読へも中継する（スタンプラリー側のトークンが無くても届く）
@@ -261,7 +283,13 @@ export async function notifyMemberOfFriendChat(
       body,
       destinationId: relayEventId,
     });
-    if (perEvent.length === 0) return relayed;
+    if (perEvent.length === 0) {
+      console.warn(
+        '[chat] 友達チャットプッシュ: スタンプラリー側トークンなし',
+        JSON.stringify({ relayEventId, relayed }),
+      );
+      return relayed;
+    }
     const allTokens = [...new Set(perEvent.flatMap((entry) => entry.tokens))];
     const { delivered, invalidTokens } = await sendChatPushToTokens(allTokens, {
       title,

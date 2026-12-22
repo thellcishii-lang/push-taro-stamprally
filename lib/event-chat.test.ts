@@ -561,6 +561,8 @@ describe('buildChatPushMessage（閉じている間も出る形）', () => {
       body: 'ありがとうございます',
     });
     expect(msg.android.priority).toBe('high');
+    // 閉じている間も後回しにされないよう高優先度（配信プッシュと同じ）
+    expect(msg.webpush.headers).toEqual({ Urgency: 'high' });
     expect(msg.webpush.fcmOptions.link).toBe('/e/ev1/chat/th1');
   });
 });

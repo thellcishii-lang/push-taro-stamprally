@@ -448,6 +448,26 @@ describe('notifyMemberOfFriendChat（友達チャットのプッシュ）', () =
     expect(fake.sendPush).not.toHaveBeenCalled();
   });
 
+  it('作成時の共有イベント控えが空でも、送信時に引き直して送る', async () => {
+    const thread = await findOrCreateMemberChatThread({
+      myIdentityKey: A,
+      otherIdentityKey: B,
+      sharedEventIds: [],
+      names: { [A]: 'あきら', [B]: 'ゆき' },
+    });
+    fake.seed('portalMembers', A, { eventIds: ['e1'] });
+    fake.seed('portalMembers', B, { eventIds: ['e1'] });
+    fake.seed('events/e1/subscribers', B, { fcmTokens: ['tok-b1'] });
+    const delivered = await notifyMemberOfFriendChat(thread, A, {
+      text: 'こんにちは',
+    });
+    expect(delivered).toBe(true);
+    expect(fake.sendPush).toHaveBeenCalledTimes(1);
+    expect(
+      (fake.sendPush.mock.calls[0][0] as { token: string }).token,
+    ).toBe('tok-b1');
+  });
+
   it('無効トークンは購読レコードから外す', async () => {
     const thread = await threadAB();
     fake.seed('events/e1/subscribers', B, {
