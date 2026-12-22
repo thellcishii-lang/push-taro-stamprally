@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   findActiveLinkByUid: vi.fn(),
   formatRecoveryId: vi.fn((id: string) => id),
   fetchPortalCoverage: vi.fn(),
+  getMemberAlias: vi.fn(),
   buildUnifiedPortalSessionUrl: vi.fn(
     (key: string) => `https://push-taro.com/api/portal/session?link_key=${key}`,
   ),
@@ -24,6 +25,9 @@ vi.mock('@/lib/authenticator', () => ({
 }));
 vi.mock('@/lib/portal-authenticator-client', () => ({
   fetchPortalCoverage: mocks.fetchPortalCoverage,
+}));
+vi.mock('@/lib/member-alias', () => ({
+  getMemberAlias: mocks.getMemberAlias,
 }));
 vi.mock('@/lib/portal-link', () => ({
   buildUnifiedPortalSessionUrl: mocks.buildUnifiedPortalSessionUrl,
@@ -44,6 +48,7 @@ beforeEach(() => {
   mocks.getVerifiedIdentity.mockResolvedValue({ uid: 'uid-1', memberId: 'member-1' });
   mocks.findActiveLinkByUid.mockResolvedValue(null);
   mocks.fetchPortalCoverage.mockResolvedValue(null);
+  mocks.getMemberAlias.mockResolvedValue(null);
   mocks.formatRecoveryId.mockImplementation((id: string) => id);
   mocks.buildUnifiedPortalSessionUrl.mockImplementation(
     (key: string) => `https://push-taro.com/api/portal/session?link_key=${key}`,
@@ -101,6 +106,20 @@ describe('POST /api/authenticator/status', () => {
     const body = await res.json();
     expect(body.linked).toBe(true);
     expect(body.recoveryId).toBe('8KQ3Z9W4MD');
+  });
+
+  it('別名が付いた端末では、別名解決済みのキーで入口 URL を作る（タイル同期と同じキー）', async () => {
+    mocks.getMemberAlias.mockResolvedValue('member-alias-resolved');
+    const res = await POST(request());
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.portalSessionUrl).toBe(
+      'https://push-taro.com/api/portal/session?link_key=member-alias-resolved',
+    );
+    expect(mocks.getMemberAlias).toHaveBeenCalledWith('member-1');
+    expect(mocks.fetchPortalCoverage).toHaveBeenCalledWith(
+      'member-alias-resolved',
+    );
   });
 
   it('認証が無ければ 401', async () => {

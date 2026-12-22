@@ -83,7 +83,11 @@ describe('GET /api/events/[eventId]/registration-status', () => {
   it('購読者レコードがある端末は registered: true', async () => {
     const response = await callGet('token');
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ registered: true, pushEnabled: true });
+    expect(await response.json()).toEqual({
+      registered: true,
+      pushEnabled: true,
+      portalSessionUrl: `https://push-taro.com/api/portal/session?link_product=stamprally&link_key=${memberIdForDevice(DEVICE_UID)}`,
+    });
     // 本人キーは登録時と同じ導出（端末 uid のハッシュ）で引く
     expect(mocks.subscriberDoc).toHaveBeenCalledWith(memberIdForDevice(DEVICE_UID));
   });
@@ -95,7 +99,11 @@ describe('GET /api/events/[eventId]/registration-status', () => {
     });
     const response = await callGet('token');
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ registered: true, pushEnabled: false });
+    expect(await response.json()).toEqual({
+      registered: true,
+      pushEnabled: false,
+      portalSessionUrl: `https://push-taro.com/api/portal/session?link_product=stamprally&link_key=${memberIdForDevice(DEVICE_UID)}`,
+    });
   });
 
   it('ポータルで通知オフにした先は pushEnabled: false', async () => {
@@ -105,14 +113,22 @@ describe('GET /api/events/[eventId]/registration-status', () => {
     });
     const response = await callGet('token');
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ registered: true, pushEnabled: false });
+    expect(await response.json()).toEqual({
+      registered: true,
+      pushEnabled: false,
+      portalSessionUrl: `https://push-taro.com/api/portal/session?link_product=stamprally&link_key=${memberIdForDevice(DEVICE_UID)}`,
+    });
   });
 
   it('購読者レコードが無い端末は registered: false', async () => {
     mocks.subscriberGet.mockResolvedValue({ exists: false, data: () => undefined });
     const response = await callGet('token');
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ registered: false, pushEnabled: false });
+    expect(await response.json()).toEqual({
+      registered: false,
+      pushEnabled: false,
+      portalSessionUrl: `https://push-taro.com/api/portal/session?link_product=stamprally&link_key=${memberIdForDevice(DEVICE_UID)}`,
+    });
   });
 
   it('認証が無ければ 401 で、購読者は引かない', async () => {

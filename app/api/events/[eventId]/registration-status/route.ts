@@ -14,7 +14,10 @@ import { memberIdFromRequest } from '@/lib/event-member-auth';
 import { subscriberTokens } from '@/lib/event-register';
 import { getEvent } from '@/lib/event-store';
 import { isPortalEventMuted } from '@/lib/portal';
-import { syncUnifiedPortalTile } from '@/lib/portal-link';
+import {
+  buildUnifiedPortalSessionUrl,
+  syncUnifiedPortalTile,
+} from '@/lib/portal-link';
 
 export const dynamic = 'force-dynamic';
 
@@ -72,5 +75,12 @@ export async function GET(
     }
   }
 
-  return NextResponse.json({ registered, pushEnabled });
+  // portalSessionUrl は「マイポータルに戻る」導線用。タイル同期と
+  // 同じ本人キーを link_key に付け、クッキーが見えない開き方でも
+  // 別の共通会員を作らない。
+  return NextResponse.json({
+    registered,
+    pushEnabled,
+    portalSessionUrl: buildUnifiedPortalSessionUrl(memberId),
+  });
 }

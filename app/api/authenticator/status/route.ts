@@ -12,6 +12,10 @@
  * 場合は portalCovered: false に倒し、従来表示のままにする。
  * portalSessionUrl は「ポータルで連携する」リンクの飛び先
  * （lib/portal-link はサーバー専用のため URL はここで組み立てる）。
+ * link_key はタイル同期（registration-status / event-register）と
+ * 同じく別名解決済みの本人キーにすること。別名解決前の端末キーを
+ * 渡すと本家の索引と食い違い、クッキー無しの入口で別の共通会員が
+ * 作られてしまう。
  */
 import { NextResponse } from 'next/server';
 import { enforceRateLimit } from '@/lib/rate-limit';
@@ -22,6 +26,7 @@ import {
 } from '@/lib/authenticator';
 import { fetchPortalCoverage } from '@/lib/portal-authenticator-client';
 import { buildUnifiedPortalSessionUrl } from '@/lib/portal-link';
+import { getMemberAlias } from '@/lib/member-alias';
 
 export const dynamic = 'force-dynamic';
 
@@ -41,14 +46,17 @@ export async function POST(request: Request) {
     }
 
     const link = await findActiveLinkByUid(identity.uid);
-    const coverage = await fetchPortalCoverage(identity.memberId).catch(() => null);
+    const memberId =
+      (await getMemberAlias(identity.memberId).catch(() => null)) ??
+      identity.memberId;
+    const coverage = await fetchPortalCoverage(memberId).catch(() => null);
     const portalCovered = coverage?.authenticatorLinked === true;
     return NextResponse.json({
       linked: !!link,
       recoveryId: link ? formatRecoveryId(link.recoveryId) : null,
       portalCovered,
       portalRecoveryId: portalCovered ? coverage.recoveryId : null,
-      portalSessionUrl: buildUnifiedPortalSessionUrl(identity.memberId),
+      portalSessionUrl: buildUnifiedPortalSessionUrl(memberId),
     });
   } catch (error: any) {
     console.error('[authenticator-status] エラー:', error);
