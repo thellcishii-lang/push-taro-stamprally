@@ -474,6 +474,53 @@ export async function verifyAiEditKey(
   return null;
 }
 
+export interface ResolvedAiEditKey {
+  eventId: string;
+  keyId: string;
+  label: string;
+}
+
+/**
+ * キー単体から所属プロジェクトを特定する（発見エンドポイント用）。
+ * 主催者がプロジェクトIDを知らなくてよいよう、AI はキーだけで接続し、
+ * まずこの関数で自分のプロジェクトを引く（初詣と同じ作法）。
+ * 検索用ハッシュ（keyLookupHash）でコレクショングループ検索して候補を
+ * 絞り、本照合は従来どおり scrypt で行う。失効済みは候補から外す。
+ * 検索用ハッシュを持たない旧キー（この変更前に発行されたキー）は
+ * 引けないため、主催者に再発行してもらう前提。
+ */
+export async function findAiEditKeyEvent(
+  db: Firestore,
+  presented: string | null | undefined,
+): Promise<ResolvedAiEditKey | null> {
+  const key = typeof presented === 'string' ? presented.trim() : '';
+  if (!key) return null;
+  const snap = await db
+    .collectionGroup(EVENT_AI_EDIT_KEYS_COLLECTION)
+    .where('keyLookupHash', '==', aiEditKeyLookupHash(key))
+    .get();
+  const candidates = snap.docs.filter((doc) => {
+    const data = doc.data();
+    return !data.revokedAt && typeof data.keyHash === 'string' && data.keyHash;
+  });
+  if (candidates.length === 0) {
+    await verifyQueueKeyHash(key, DUMMY_AI_EDIT_KEY_HASH);
+    return null;
+  }
+  for (const doc of candidates) {
+    if (await verifyQueueKeyHash(key, doc.data().keyHash as string)) {
+      const eventRef = doc.ref.parent.parent;
+      if (!eventRef) continue;
+      return {
+        eventId: eventRef.id,
+        keyId: doc.id,
+        label: typeof doc.data().label === 'string' ? doc.data().label : '',
+      };
+    }
+  }
+  return null;
+}
+
 export type ConsumeAiEditQuotaResult =
   | { allowed: true }
   | { allowed: false; retryAfterSeconds: number };

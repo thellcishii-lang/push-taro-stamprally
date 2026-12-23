@@ -9244,6 +9244,30 @@ export const ADMIN_TEXT = {
     zh: '结束项目失败',
     ko: '프로젝트 종료에 실패했습니다',
   },
+  forgotPasswordLink: {
+    ja: 'パスワードをお忘れですか',
+    en: 'Forgot your password?',
+    zh: '忘记密码了吗？',
+    ko: '비밀번호를 잊으셨나요?',
+  },
+  forgotPasswordNeedEmail: {
+    ja: '先にメールアドレスを入力してください',
+    en: 'Please enter your email address first',
+    zh: '请先输入电子邮箱',
+    ko: '먼저 이메일 주소를 입력해 주세요',
+  },
+  forgotPasswordDone: {
+    ja: 'ご入力のメールアドレスが登録されている場合、パスワード再設定用のメールを送信しました。メールをご確認ください。',
+    en: 'If that email address is registered, a password reset email has been sent. Please check your email.',
+    zh: '若该邮箱已登记，密码重置邮件已发送。请查收邮件。',
+    ko: '입력하신 이메일 주소가 등록되어 있으면 비밀번호 재설정 이메일을 보냈습니다. 이메일을 확인해 주세요.',
+  },
+  forgotPasswordFailed: {
+    ja: '送信に失敗しました。時間をおいて再度お試しください。',
+    en: 'Failed to send. Please try again later.',
+    zh: '发送失败。请稍后再试。',
+    ko: '전송에 실패했습니다. 잠시 후 다시 시도해 주세요.',
+  },
   aiEditTitle: {
     ja: 'AI編集連携',
     en: 'AI editing',
@@ -9291,6 +9315,18 @@ export const ADMIN_TEXT = {
     en: 'Copied',
     zh: '已复制',
     ko: '복사했습니다',
+  },
+  aiEditConnectMessageLabel: {
+    ja: 'AIへの接続メッセージ（このままAIに貼るだけで接続できます）',
+    en: 'Connection message for your AI (just paste it to your AI)',
+    zh: '给 AI 的连接消息（原样粘贴给 AI 即可连接）',
+    ko: 'AI에게 보낼 연결 메시지(그대로 붙여넣으면 연결됩니다)',
+  },
+  aiEditCopyMessageButton: {
+    ja: '接続メッセージをコピー',
+    en: 'Copy the message',
+    zh: '复制连接消息',
+    ko: '연결 메시지 복사',
   },
   aiEditGuideLabel: {
     ja: 'AI向け接続ガイド（このURLをAIに渡してください）',

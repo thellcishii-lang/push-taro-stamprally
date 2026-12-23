@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   aiEditEndpoints,
+  buildAiConnectionMessage,
   buildAiEditGuide,
   buildExhibitorAiConnectionMessage,
   buildExhibitorAiGuideSection,
@@ -81,6 +82,39 @@ describe('buildExhibitorAiGuideSection', () => {
     const section = buildExhibitorAiGuideSection('https://example.com');
     expect(section).toContain('claimFrom');
     expect(section).toContain('useUntil');
+  });
+});
+
+describe('buildAiConnectionMessage（主催者向け接続メッセージ）', () => {
+  it('ガイドURL・ベースURL・キー・setup-status の案内を含む', () => {
+    const message = buildAiConnectionMessage({
+      origin: 'https://example.com/',
+      eventId: 'evt-1',
+      key: 'test-key',
+    });
+    expect(message).toContain('https://example.com/ai-edit-guide');
+    expect(message).toContain(
+      'APIのベースURL: https://example.com/api/ai/v1/events/evt-1',
+    );
+    expect(message).toContain('X-AI-Key: test-key');
+    expect(message).toContain('/setup-status');
+    expect(message).toContain('はじめの進め方（ガイド付きセットアップ）');
+  });
+
+  it('キー未指定はプレースホルダになる', () => {
+    const message = buildAiConnectionMessage({
+      origin: 'https://example.com',
+      eventId: 'evt-1',
+      key: null,
+    });
+    expect(message).toContain('＜管理画面で発行したAI編集キー＞');
+  });
+
+  it('ガイドは発見エンドポイントを案内し、プロジェクトIDを主催者に聞かせない', () => {
+    const guide = buildAiEditGuide('https://example.com');
+    expect(guide).toContain('GET https://example.com/api/ai/v1/events');
+    expect(guide).not.toContain('主催者に確認してください');
+    expect(guide).not.toContain('飯能');
   });
 });
 
