@@ -68,6 +68,7 @@ import { getExhibitor, type EventExhibitor } from './event-coupon';
 import { findOrganizerByOwnerUid, shouldBlockForPasswordChange } from './organizers';
 import {
   consumeAiEditQuota,
+  findAiEditKeyEvent,
   verifyAiEditKey,
 } from './event-ai-edit';
 import {
@@ -224,6 +225,59 @@ export async function requireAiEditKey(
     };
   }
   return { keyId: verified.keyId, keyLabel: verified.label, event };
+}
+
+/**
+ * AI編集キーの発見版ガード（GET /api/ai/v1/events 用）。
+ * パスにプロジェクトIDを含めず、キー単体から所属プロジェクトを特定する
+ * （lib/event-ai-edit.ts の findAiEditKeyEvent）。主催者はプロジェクトIDを
+ * 知らないのが普通なので、AI はまずここで自分のプロジェクトを引く。
+ * - キーなし・不一致・失効済み=401、プロジェクトなし=404
+ * - 初回パスワード変更ゲートとキー単位レート制限は requireAiEditKey と同じ
+ */
+export async function requireAiEditKeyDiscovery(
+  request: Request,
+): Promise<
+  | { keyId: string; keyLabel: string; event: EventConfig }
+  | { error: NextResponse }
+> {
+  const presented = request.headers.get('X-AI-Key');
+  const resolved = await findAiEditKeyEvent(db, presented);
+  if (!resolved) {
+    return {
+      error: NextResponse.json(
+        {
+          error:
+            'AI編集キーが正しくありません。キーが失効している可能性があるため、主催者に管理画面でキーの状態を確認してもらってください。',
+        },
+        { status: 401 },
+      ),
+    };
+  }
+  const event = await getEvent(resolved.eventId);
+  if (!event) {
+    return {
+      error: NextResponse.json(
+        { error: 'プロジェクトが見つかりません。' },
+        { status: 404 },
+      ),
+    };
+  }
+  const block = await passwordChangeBlock(event.ownerUid);
+  if (block) return { error: block };
+  const quota = await consumeAiEditQuota(db, resolved.eventId, resolved.keyId);
+  if (!quota.allowed) {
+    return {
+      error: NextResponse.json(
+        {
+          error: `利用回数の上限に達しました。${quota.retryAfterSeconds}秒ほど待ってから再試行してください。`,
+          retryAfterSeconds: quota.retryAfterSeconds,
+        },
+        { status: 429 },
+      ),
+    };
+  }
+  return { keyId: resolved.keyId, keyLabel: resolved.label, event };
 }
 
 /**

@@ -12,6 +12,7 @@ import {
   consumeAiEditQuota,
   emptyAiEditQuotaState,
   evaluateAiEditQuota,
+  findAiEditKeyEvent,
   generateAiEditKeyMaterial,
   issueAiEditKey,
   jstDayKey,
@@ -54,11 +55,16 @@ function createFakeDb(seed: Record<string, Record<string, unknown>> = {}) {
     return out;
   };
 
-  function docRef(path: string) {
+  function docRef(path: string): any {
     const id = path.split('/').pop() ?? path;
     return {
       id,
       path,
+      parent: {
+        parent: path.includes('/')
+          ? docRef(path.split('/').slice(0, -2).join('/'))
+          : null,
+      },
       get: async () => {
         const entry = store.get(path);
         return {
@@ -99,6 +105,24 @@ function createFakeDb(seed: Record<string, Record<string, unknown>> = {}) {
   type DocRef = ReturnType<typeof docRef>;
   const db = {
     collection: (name: string) => collectionRef(name),
+    collectionGroup: (name: string) => ({
+      where: (field: string, _op: string, value: unknown) => ({
+        get: async () => {
+          const docs: any[] = [];
+          for (const [docPath, entry] of store) {
+            const parts = docPath.split('/');
+            if (parts[parts.length - 2] !== name) continue;
+            if (entry.data[field] !== value) continue;
+            docs.push({
+              id: parts[parts.length - 1],
+              ref: docRef(docPath),
+              data: () => ({ ...entry.data }),
+            });
+          }
+          return { docs };
+        },
+      }),
+    }),
     runTransaction: async (
       updateFunction: (transaction: {
         get: (ref: DocRef) => Promise<unknown>;
@@ -419,5 +443,21 @@ describe('ガチャ設定の差分要約', () => {
     expect(diff.join('')).toContain('ガチャを有効にしました');
     expect(diff.join('')).toContain('1等「500円引きクーポン」');
     expect(diff.join('')).toContain('2等「お菓子」');
+  });
+});
+
+describe('findAiEditKeyEvent（キーからのプロジェクト発見）', () => {
+  it('キー単体で所属プロジェクトを特定し、失効・不一致は null', async () => {
+    const { db } = createFakeDb();
+    const material = await issueAiEditKey(db, EVENT_ID, '自宅のClaude');
+    expect(await findAiEditKeyEvent(db, material.key)).toEqual({
+      eventId: EVENT_ID,
+      keyId: material.keyId,
+      label: '自宅のClaude',
+    });
+    expect(await findAiEditKeyEvent(db, 'wrong-key')).toBeNull();
+    expect(await findAiEditKeyEvent(db, '')).toBeNull();
+    await revokeAiEditKey(db, EVENT_ID, material.keyId);
+    expect(await findAiEditKeyEvent(db, material.key)).toBeNull();
   });
 });

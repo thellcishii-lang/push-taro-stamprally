@@ -21,6 +21,7 @@ import {
 } from 'firebase/auth';
 import { auth } from '@/lib/firebase-client';
 import { AdminLanguageSelect, useAdminLocale } from '@/components/AdminLocale';
+import { AdminPasswordReset } from '@/components/AdminPasswordReset';
 import {
   ADMIN_CARD_BORDER,
   ADMIN_CARD_SHADOW,
@@ -407,6 +408,7 @@ export default function EventSocialAdminPage() {
             </span>
           </button>
           {message && <p style={{ color: '#b91c1c', marginTop: 12, fontSize: 14 }}>{message}</p>}
+          <AdminPasswordReset locale={locale} email={email} />
         </section>
       </main>
     );

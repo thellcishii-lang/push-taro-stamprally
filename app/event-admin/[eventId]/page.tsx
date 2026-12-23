@@ -34,6 +34,12 @@ import { adminText, uiText } from '@/lib/ui-text';
 import { AdminShell } from '@/components/AdminShell';
 import { CapWarningBanner } from '@/components/CapWarningBanner';
 import { AdminNav } from './AdminNav';
+import { AdminPasswordReset } from '@/components/AdminPasswordReset';
+import { useAdminRefresh } from '@/components/useAdminRefresh';
+import {
+  summarizePushHistory,
+  type PushHistoryCampaign,
+} from '@/lib/push-history-summary';
 import { EventConfig, subscriberUsage } from '@/lib/event';
 import { specialSiteUrl } from '@/lib/special-site';
 
@@ -127,6 +133,7 @@ export default function EventDashboardPage() {
   const [event, setEvent] = useState<DashboardEvent | null>(null);
   const [shopCount, setShopCount] = useState<number | null>(null);
   const [reviewCount, setReviewCount] = useState<number | null>(null);
+  const [campaigns, setCampaigns] = useState<PushHistoryCampaign[]>([]);
   const [message, setMessage] = useState('');
   const [loadMessage, setLoadMessage] = useState('');
   const [busy, setBusy] = useState(false);
@@ -208,6 +215,30 @@ export default function EventDashboardPage() {
     if (user) void loadCounts();
   }, [user, loadCounts]);
 
+  // 配信履歴の要約（プッシュ画面と同じ campaigns API）。
+  // 取れなければ出さないだけにし、ダッシュボード自体は止めない。
+  const loadCampaigns = useCallback(async () => {
+    if (!user) return;
+    try {
+      const data = await callApi(`/api/events/${eventId}/campaigns`);
+      if (Array.isArray(data.campaigns)) setCampaigns(data.campaigns);
+    } catch {
+      // 履歴が出ないだけ
+    }
+  }, [user, eventId, callApi]);
+
+  useEffect(() => {
+    if (user) void loadCampaigns();
+  }, [user, loadCampaigns]);
+
+  // 開いたまま端末で登録・配信テストをしても、戻った時点で最新にする。
+  useAdminRefresh(() => {
+    if (!user) return;
+    void loadEvent();
+    void loadCounts();
+    void loadCampaigns();
+  });
+
   const handleLogin = async () => {
     setBusy(true);
     setMessage('');
@@ -243,6 +274,7 @@ export default function EventDashboardPage() {
             </span>
           </button>
           {message && <p style={{ color: '#b91c1c', marginTop: 12, fontSize: 14 }}>{message}</p>}
+          <AdminPasswordReset locale={locale} email={email} />
         </section>
       </main>
     );
@@ -259,6 +291,7 @@ export default function EventDashboardPage() {
             : 'statusDraft',
       )
     : '';
+  const pushHistory = summarizePushHistory(campaigns);
   const usage =
     event && typeof event.subscriberCount === 'number'
       ? subscriberUsage(event.subscriberCount, event.subscriberCap)
@@ -400,6 +433,75 @@ export default function EventDashboardPage() {
                   </div>
                 </div>
               )}
+            </div>
+          )}
+        </section>
+      )}
+
+      {event && (
+        <section style={{ ...cardStyle, marginTop: 16, padding: '20px 22px' }}>
+          <h2 style={{ fontSize: 16, fontWeight: 800, margin: 0 }}>
+            {adminText(locale, 'historyTitle')}
+          </h2>
+          {pushHistory.recent.length === 0 ? (
+            <p style={{ fontSize: 13, color: '#64748b', marginBottom: 0 }}>
+              {adminText(locale, 'noHistory')}
+            </p>
+          ) : (
+            <div style={{ marginTop: 8 }}>
+              {pushHistory.recent.map((campaign, i) => (
+                <article
+                  key={campaign.id}
+                  style={{
+                    padding: '10px 0',
+                    borderBottom:
+                      i < pushHistory.recent.length - 1
+                        ? '1px solid #F0E6D2'
+                        : 'none',
+                  }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'flex-start',
+                      gap: 8,
+                    }}
+                  >
+                    <div style={{ fontWeight: 700, fontSize: 14 }}>
+                      {campaign.title}
+                    </div>
+                    <span
+                      style={{
+                        display: 'inline-block',
+                        padding: '3px 12px',
+                        fontSize: 12,
+                        fontWeight: 700,
+                        borderRadius: 999,
+                        whiteSpace: 'nowrap',
+                        ...(campaign.status === 'sent'
+                          ? { backgroundColor: '#D9F5E3', color: '#15803d' }
+                          : { backgroundColor: '#fee2e2', color: '#b91c1c' }),
+                      }}
+                    >
+                      {adminText(
+                        locale,
+                        campaign.status === 'sent' ? 'badgeSent' : 'badgeFailed',
+                      )}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: 12, color: '#475569', marginTop: 4 }}>
+                    {campaign.status === 'sent'
+                      ? adminText(locale, 'historySent', {
+                          sentAt: campaign.sentAt ?? '',
+                          count: String(campaign.sentCount ?? 0),
+                        })
+                      : adminText(locale, 'historyFailed', {
+                          error: campaign.error ?? '',
+                        })}
+                  </div>
+                </article>
+              ))}
             </div>
           )}
         </section>

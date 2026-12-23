@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { Locale } from '@/lib/i18n';
 import { adminText } from '@/lib/ui-text';
+import { buildAiConnectionMessage } from '@/lib/event-ai-edit-guide';
 import {
   ADMIN_CARD_BORDER,
   ADMIN_CARD_SHADOW,
@@ -122,6 +123,7 @@ export function AiEditSection({
   const [label, setLabel] = useState('');
   const [issuedKey, setIssuedKey] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [messageCopied, setMessageCopied] = useState(false);
   const [feedback, setFeedback] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -193,6 +195,29 @@ export function AiEditSection({
       await navigator.clipboard.writeText(issuedKey);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // コピーできない環境では表示から手動でコピーしてもらう
+    }
+  };
+
+  // 発行直後のキー入り「接続メッセージ」。主催者はこの文をそのまま
+  // 自分の AI に貼るだけで接続できる（ガイドは AI が自分で読みに行く）。
+  // キーの平文がある今だけ組み立てられる（再表示はしない）。
+  const connectionMessage =
+    issuedKey && typeof window !== 'undefined'
+      ? buildAiConnectionMessage({
+          origin: window.location.origin,
+          eventId,
+          key: issuedKey,
+        })
+      : null;
+
+  const handleCopyMessage = async () => {
+    if (!connectionMessage) return;
+    try {
+      await navigator.clipboard.writeText(connectionMessage);
+      setMessageCopied(true);
+      window.setTimeout(() => setMessageCopied(false), 2000);
     } catch {
       // コピーできない環境では表示から手動でコピーしてもらう
     }
@@ -273,6 +298,37 @@ export function AiEditSection({
               ? adminText(locale, 'aiEditCopied')
               : adminText(locale, 'aiEditCopyKeyButton')}
           </button>
+          {connectionMessage && (
+            <div style={{ marginTop: 18 }}>
+              <span style={{ display: 'block', fontSize: 13, fontWeight: 600 }}>
+                {adminText(locale, 'aiEditConnectMessageLabel')}
+              </span>
+              <pre
+                style={{
+                  fontSize: 12.5,
+                  lineHeight: 1.7,
+                  whiteSpace: 'pre-wrap',
+                  wordBreak: 'break-word',
+                  backgroundColor: '#ffffff',
+                  border: '1px solid #e2e8f0',
+                  borderRadius: 8,
+                  padding: '10px 12px',
+                  marginTop: 6,
+                  fontFamily: 'inherit',
+                }}
+              >
+                {connectionMessage}
+              </pre>
+              <button
+                onClick={() => void handleCopyMessage()}
+                style={{ ...smallButtonStyle, marginTop: 10 }}
+              >
+                {messageCopied
+                  ? adminText(locale, 'aiEditCopied')
+                  : adminText(locale, 'aiEditCopyMessageButton')}
+              </button>
+            </div>
+          )}
         </div>
       )}
 
