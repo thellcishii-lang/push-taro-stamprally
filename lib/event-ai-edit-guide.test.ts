@@ -209,8 +209,8 @@ describe('AI編集拡張（S10）のエンドポイントと確認ルール', ()
   });
 });
 
-describe('buildAiConnectUrl / buildAiConnectPage（接続URL形式）', () => {
-  it('接続URLは {origin}/ai-connect/{key} で、キーはURLエンコードされる', () => {
+describe('buildAiConnectUrl / buildAiConnectPage（連携URL形式）', () => {
+  it('連携URLは {origin}/ai-connect/{token} で、トークンはURLエンコードされる', () => {
     expect(buildAiConnectUrl('https://example.com/', 'ai-key-123')).toBe(
       'https://example.com/ai-connect/ai-key-123',
     );

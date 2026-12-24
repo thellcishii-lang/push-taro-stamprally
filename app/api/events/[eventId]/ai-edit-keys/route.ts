@@ -1,13 +1,16 @@
 // app/api/events/[eventId]/ai-edit-keys/route.ts
 // AI編集キーの発行と一覧（主催者）。
 // このキーは、主催者自身の AI が AI側 API（/api/ai/v1/...）を叩くための
-// 認証情報。平文は発行時（POST）のレスポンスで一度だけ返し、
+// 認証情報。発行時（POST）に返すのは、1度だけ開けるAI連携URL用の
+// ワンタイムトークンだけ（キー平文は返さない。連携URLを開いたAIだけが、
+// その応答で新しいキー平文を受け取る。lib/ai-connect-token.ts）。
 // GET ではメタ情報（ラベル・発行日時・最終利用・失効状態）だけを返す
 // （平文・ハッシュは絶対に返さない）。保存はハッシュのみ
 // （lib/event-ai-edit.ts。SNS 投稿キューキーと同じ方式）。
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/firebase-admin';
 import { requireEventOwner } from '@/lib/event-auth';
+import { issueAiConnectToken } from '@/lib/ai-connect-token';
 import {
   issueAiEditKey,
   listAiEditKeys,
@@ -37,10 +40,16 @@ export async function POST(
   }
 
   const material = await issueAiEditKey(db, eventId, parsed.label);
+  const connect = await issueAiConnectToken(db, {
+    eventId,
+    kind: 'organizer',
+    keyId: material.keyId,
+  });
   return NextResponse.json({
     ok: true,
     keyId: material.keyId,
-    key: material.key,
+    connectToken: connect.token,
+    connectExpiresAt: connect.expiresAt,
   });
 }
 
