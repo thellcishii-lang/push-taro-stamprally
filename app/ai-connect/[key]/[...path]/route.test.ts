@@ -104,6 +104,22 @@ describe('aiConnectInternalPath', () => {
         path: ['profile'],
       }),
     ).toBe('/api/ai/v1/me/profile');
+    // 主催者向けの最初の一手の形（setup-status / summary）でも
+    // 自分の現状へ倒して404にしない
+    expect(
+      aiConnectInternalPath({
+        kind: 'exhibitor',
+        eventId: 'p',
+        path: ['setup-status'],
+      }),
+    ).toBe('/api/ai/v1/me');
+    expect(
+      aiConnectInternalPath({
+        kind: 'exhibitor',
+        eventId: 'p',
+        path: ['summary'],
+      }),
+    ).toBe('/api/ai/v1/me');
   });
 
   it('遡行・空セグメントは弾く', () => {
@@ -158,6 +174,26 @@ describe('/ai-connect/[key]/[...path]（中継）', () => {
     expect(url).toBe('https://example.com/api/ai/v1/me');
     expect((init.headers as Headers).get('x-ai-key')).toBe(
       'shop-key-plaintext',
+    );
+  });
+
+  it('参加店・協賛の /setup-status は自分の現状へ中継される', async () => {
+    mocks.openAiConnectToken.mockResolvedValue({
+      ...opened(),
+      kind: 'exhibitor',
+      exhibitorId: 'ad-1',
+      exhibitorKind: 'advertiser',
+      key: 'advertiser-key-plaintext',
+    });
+    const res = await GET(
+      new Request(`https://example.com/ai-connect/${TOKEN}/setup-status`),
+      paramsFor(['setup-status']),
+    );
+    expect(res.status).toBe(200);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('https://example.com/api/ai/v1/me');
+    expect((init.headers as Headers).get('x-ai-key')).toBe(
+      'advertiser-key-plaintext',
     );
   });
 

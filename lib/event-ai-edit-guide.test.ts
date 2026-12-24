@@ -55,6 +55,10 @@ describe('buildAiEditGuide', () => {
     expect(guide).toContain('https://example.com/api/ai/v1/me');
     // 主催者向けの章でも自分専用キーの存在に触れる
     expect(guide).toContain('参加店・協賛の自分専用キーについて');
+    // 冒頭で参加店・協賛のAIを後半の章へ誘導し、発行はURLだけと明記する
+    expect(guide).toContain('最初の一手は連携URL + `/me` です');
+    expect(guide).toContain('「AI連携URLを発行する」から連携URLを発行');
+    expect(guide).not.toContain('「自分専用キー」を発行し');
   });
 });
 
