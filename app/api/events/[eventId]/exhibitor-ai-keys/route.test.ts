@@ -1,8 +1,9 @@
 // app/api/events/[eventId]/exhibitor-ai-keys/route.test.ts
-// 参加店・協賛の自分専用AIキーの発行応答: 連携URL用トークンと、
-// 接続メッセージ用のキー平文・参加店IDが返り、トークン発行には
-// 同じキーが渡る（連携URLで受け取るキーとメッセージのキーを
-// 同一にするため）。
+// 参加店・協賛の自分専用AIキーの発行応答: 連携URL用トークンだけが
+// 返り、キー平文は応答に入らない（発行画面はURLだけ）。トークン
+// 発行には発行したキーと参加店・協賛の区別が渡る（連携URLで
+// 受け取るキーを発行したキーと同一にし、接続メッセージの文面を
+// 決めるため）。
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -34,7 +35,7 @@ import { POST } from './route';
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.requireEventExhibitor.mockResolvedValue({
-    exhibitor: { id: 'shop-1' },
+    exhibitor: { id: 'shop-1', kind: 'advertiser' },
   });
   mocks.issueExhibitorAiKey.mockResolvedValue({
     keyId: 'aikey_2',
@@ -47,7 +48,7 @@ beforeEach(() => {
 });
 
 describe('POST /api/events/[eventId]/exhibitor-ai-keys', () => {
-  it('連携URL用トークンと接続メッセージ用キー・参加店IDが返る', async () => {
+  it('連携URL用トークンだけが返り、キー平文は入らない', async () => {
     const res = await POST(
       new Request(
         'https://example.com/api/events/event-1/exhibitor-ai-keys',
@@ -62,10 +63,10 @@ describe('POST /api/events/[eventId]/exhibitor-ai-keys', () => {
     expect(res.status).toBe(201);
     expect(body).toMatchObject({
       keyId: 'aikey_2',
-      key: 'issued-key-123',
-      exhibitorId: 'shop-1',
       connectToken: 'token-123',
     });
+    expect(body.key).toBeUndefined();
+    expect(JSON.stringify(body)).not.toContain('issued-key-123');
     expect(mocks.issueAiConnectToken).toHaveBeenCalledWith(
       {},
       {
@@ -74,6 +75,7 @@ describe('POST /api/events/[eventId]/exhibitor-ai-keys', () => {
         keyId: 'aikey_2',
         key: 'issued-key-123',
         exhibitorId: 'shop-1',
+        exhibitorKind: 'advertiser',
       },
     );
   });

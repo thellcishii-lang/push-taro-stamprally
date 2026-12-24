@@ -1,7 +1,8 @@
 // app/api/events/[eventId]/ai-edit-keys/route.test.ts
-// 主催者AI編集キーの発行応答: 連携URL用トークンと、接続メッセージ用の
-// キー平文が返り、トークン発行には同じキーが渡る
-// （連携URLで受け取るキーとメッセージのキーを同一にするため）。
+// 主催者AI編集キーの発行応答: 連携URL用トークンだけが返り、
+// キー平文は応答に入らない（発行画面はURLだけ）。トークン発行には
+// 発行したキーが渡る（連携URLで受け取るキーを発行したキーと
+// 同一にするため）。
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -42,7 +43,7 @@ beforeEach(() => {
 });
 
 describe('POST /api/events/[eventId]/ai-edit-keys', () => {
-  it('連携URL用トークンと接続メッセージ用キーが返る', async () => {
+  it('連携URL用トークンだけが返り、キー平文は入らない', async () => {
     const res = await POST(
       new Request('https://example.com/api/events/event-1/ai-edit-keys', {
         method: 'POST',
@@ -55,9 +56,10 @@ describe('POST /api/events/[eventId]/ai-edit-keys', () => {
     expect(body).toMatchObject({
       ok: true,
       keyId: 'aikey_1',
-      key: 'issued-key-123',
       connectToken: 'token-123',
     });
+    expect(body.key).toBeUndefined();
+    expect(JSON.stringify(body)).not.toContain('issued-key-123');
     expect(mocks.issueAiConnectToken).toHaveBeenCalledWith(
       {},
       {

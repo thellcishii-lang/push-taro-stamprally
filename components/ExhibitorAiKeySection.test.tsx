@@ -2,10 +2,9 @@
 // components/ExhibitorAiKeySection.test.tsx
 // 自分専用AIキーの発行・失効エリアの表示確認:
 // - 発行済みキーが無いときは空の案内が出る
-// - 「AI連携URLを発行する」で連携URLと接続メッセージ（キー入り）が
-//   並んで出る（発行前は出ない）
-// - 「連携URLをコピー」でURLだけ消えて接続メッセージは予備として残り、
-//   「文章をすべてコピー」でメッセージ全文がコピーされて消える
+// - 「AI連携URLを発行する」で連携URLだけが出る（発行前は出ない。
+//   接続メッセージやキーは表示しない）
+// - 「連携URLをコピー」でURLがコピーされて表示が消える
 // - 失効ボタンで失効APIが呼ばれる
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import React, { act } from 'react';
@@ -61,7 +60,7 @@ describe('ExhibitorAiKeySection', () => {
     );
   });
 
-  it('発行すると連携URLと接続メッセージが表示され、コピーした側だけ消える', async () => {
+  it('発行すると連携URLだけが表示され、コピーしたら消える', async () => {
     const writeText = vi.fn(async (_text: string) => {});
     Object.defineProperty(navigator, 'clipboard', {
       value: { writeText },
@@ -71,8 +70,6 @@ describe('ExhibitorAiKeySection', () => {
       if (init?.method === 'POST')
         return {
           keyId: 'k1',
-          key: 'issued-key-123',
-          exhibitorId: 'shop-1',
           connectToken: 'token-123',
         };
       return { keys: [] };
@@ -87,21 +84,13 @@ describe('ExhibitorAiKeySection', () => {
     expect(container.textContent).toContain('AI連携URL');
     expect(container.textContent).toContain('/ai-connect/token-123');
     expect(container.textContent).toContain(
-      '連携するAIにこのURLをコピーして渡して下さい。連携用URLは1度だけ開けるリンクで、発行から24時間で期限切れになります。コピーしたら表示されなくなります。くれぐれも、他の人には渡さないで下さい。',
+      '連携するAIにこのURLをコピーして渡して下さい。連携用URLは、最初に開いてから30分以内なら何度でも開けます。発行から24時間以内に開いて下さい。コピーしたら表示されなくなります。くれぐれも、他の人には渡さないで下さい。',
     );
-    // 接続メッセージの予備表示（説明文・見出し・本文・コピーボタン）も出る
-    expect(container.textContent).toContain(
-      'URLを開けないAIには、下の接続メッセージをコピーして貼ってください。',
-    );
-    expect(container.textContent).toContain('接続メッセージ');
-    const textarea = container.querySelector('textarea');
-    expect(textarea?.value).toContain('/ai-edit-guide');
-    expect(textarea?.value).toContain('- プロジェクトID: event-1');
-    expect(textarea?.value).toContain('- 参加店・協賛ID: shop-1');
-    expect(textarea?.value).toContain('/api/ai/v1/me');
-    expect(textarea?.value).toContain('- 自分専用キー: issued-key-123');
-    expect(textarea?.value).toContain('X-AI-Key: issued-key-123');
-    // 連携URLをコピーしたらURLの表示だけ消え、メッセージは残る
+    // 接続メッセージやキーは表示しない（URLだけ）
+    expect(container.textContent).not.toContain('接続メッセージ');
+    expect(container.textContent).not.toContain('X-AI-Key');
+    expect(container.querySelector('textarea')).toBeNull();
+    // 連携URLをコピーしたらURLがコピーされて表示が消える
     await act(async () => {
       findButton('連携URLをコピー').click();
     });
@@ -109,21 +98,6 @@ describe('ExhibitorAiKeySection', () => {
     expect(writeText.mock.calls[0][0]).toMatch(/\/ai-connect\/token-123$/);
     expect(container.textContent).not.toContain('/ai-connect/token-123');
     expect(container.textContent).toContain('コピーしました');
-    expect(container.querySelector('textarea')?.value).toContain(
-      'X-AI-Key: issued-key-123',
-    );
-    // 接続メッセージをコピーしたら全文がコピーされて表示が消える
-    await act(async () => {
-      findButton('文章をすべてコピー').click();
-    });
-    expect(writeText).toHaveBeenCalledTimes(2);
-    expect(writeText.mock.calls[1][0]).toContain(
-      '- 参加店・協賛ID: shop-1',
-    );
-    expect(writeText.mock.calls[1][0]).toContain(
-      'X-AI-Key: issued-key-123',
-    );
-    expect(container.querySelector('textarea')).toBeNull();
   });
 
   it('失効ボタンで失効APIが呼ばれる', async () => {

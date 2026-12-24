@@ -2,23 +2,19 @@
 
 // app/event-admin/[eventId]/settings/AiEditSection.tsx
 // AI設定画面内の「AI編集連携」セクション（プロジェクト設定から分離）。
-// 主催者が「AI連携URL」を発行し、コピーして自分の AI に渡し、
-// キーの失効と AI が行った編集の履歴を見るための画面部品。
-// 連携URLは1度だけ・発行から24時間以内だけ開けるワンタイムで、
-// 開くとベースURL・キー・最初の一手が入ったページが返る
-// （/ai-connect/{token}）。URLを開けないAI向けに、キー入りの
-// 接続メッセージも並べて出す（メッセージのキーと連携URLで
-// 受け取るキーは同一で、どちらでも接続できる）。
-// コピーした側の表示だけが消え、もう片方は予備として残る
-// （URLを渡して開けなかった場合に、その場で接続メッセージを
-// 渡し直せるようにするため）。
+// 主催者が「AI連携URLを発行する」で連携URL（本文は最初に開いてから
+// 30分表示、発行から24時間以内に開く）を発行し、コピーして自分の AI に
+// 渡すための画面部品。あわせてキーの失効と、AI が行った編集の履歴も見る。
+// 連携URLを開くと、接続メッセージ（ガイドURL・ベースURL・キー・
+// 最初の一手）が返り、このURL自体が API ベースURLになる
+// （/ai-connect/{token}）。画面に出すのは連携URLだけ
+// （2026-12-24 石井さん指定。接続メッセージの表示・コピーは画面に
+// 置かない）。発行直後だけ表示し、コピーしたら表示は消す。
 import { useCallback, useEffect, useState } from 'react';
 import type { Locale } from '@/lib/i18n';
 import { adminText } from '@/lib/ui-text';
-import {
-  buildAiConnectUrl,
-  buildAiConnectionMessage,
-} from '@/lib/event-ai-edit-guide';
+import { buildAiConnectUrl } from '@/lib/event-ai-edit-guide';
+import { resolveAppOrigin } from '@/lib/app-origin';
 import {
   ADMIN_CARD_BORDER,
   ADMIN_CARD_SHADOW,
@@ -132,7 +128,6 @@ export function AiEditSection({
   const [logs, setLogs] = useState<AiEditLogItem[]>([]);
   const [label, setLabel] = useState('');
   const [issuedToken, setIssuedToken] = useState<string | null>(null);
-  const [issuedKey, setIssuedKey] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [feedback, setFeedback] = useState('');
   const [error, setError] = useState('');
@@ -173,10 +168,12 @@ export function AiEditSection({
         method: 'POST',
         body: JSON.stringify({ label }),
       });
-      setIssuedToken(
-        typeof data.connectToken === 'string' ? data.connectToken : null,
-      );
-      setIssuedKey(typeof data.key === 'string' ? data.key : null);
+      if (typeof data.connectToken !== 'string' || !data.connectToken) {
+        // 連携URLが返らなかったら、発行できたように見せない。
+        setError(adminText(locale, 'aiEditActionFailed'));
+        return;
+      }
+      setIssuedToken(data.connectToken);
       setCopied(false);
       setLabel('');
       void loadAll();
@@ -203,14 +200,16 @@ export function AiEditSection({
     }
   };
 
-  // 主催者がコピーして自分の AI に渡す「AI連携URL」。
-  // 1度だけ・24時間以内だけ開けるワンタイムで、開くと
-  // 実プロジェクトID入りのベースURL・キー・最初の一手が返る。
+  // 主催者がコピーして自分の AI に渡すだけの「連携URL」1つ。
+  // トークンが入り、このURL自体が API ベースURLになる（続きにパスを
+  // 付けて叩く形。本文は最初に開いてから30分表示）。
+  // 発行URLは window.location.origin ではなく公開 origin で組み立てる
+  // （内部ホスト漏れ防止。町おこし #101）。
   // トークンがある発行直後だけ組み立てて表示する
   // （発行前にプレースホルダ入りのURLをコピーさせない）。
   const connectionUrl =
     issuedToken && typeof window !== 'undefined'
-      ? buildAiConnectUrl(window.location.origin, issuedToken)
+      ? buildAiConnectUrl(resolveAppOrigin(), issuedToken)
       : null;
 
   const handleCopyUrl = async () => {
@@ -218,33 +217,7 @@ export function AiEditSection({
     try {
       await navigator.clipboard.writeText(connectionUrl);
       // コピーしたらURLの表示は消す（注意書きどおり。再表示はしない）。
-      // 接続メッセージの表示は予備として残す。
       setIssuedToken(null);
-      setCopied(true);
-    } catch {
-      // コピーできない環境では表示から手動でコピーしてもらう
-    }
-  };
-
-  // 予備: 発行直後のキー入り「接続メッセージ」。URLを開けないAI向け。
-  // 主催者はこの文をそのまま自分の AI に貼るだけで接続できる
-  // （ガイドは AI が自分で読みに行く）。キーは連携URLで受け取る
-  // キーと同一。キーの平文がある今だけ組み立てられる。
-  const connectionMessage =
-    issuedKey && typeof window !== 'undefined'
-      ? buildAiConnectionMessage({
-          origin: window.location.origin,
-          eventId,
-          key: issuedKey,
-        })
-      : null;
-
-  const handleCopyMessage = async () => {
-    if (!connectionMessage) return;
-    try {
-      await navigator.clipboard.writeText(connectionMessage);
-      // コピーしたらメッセージの表示は消す。連携URLの表示は残す。
-      setIssuedKey(null);
       setCopied(true);
     } catch {
       // コピーできない環境では表示から手動でコピーしてもらう
@@ -297,7 +270,7 @@ export function AiEditSection({
         <p style={{ ...adminFeedbackStyle, color: '#b91c1c' }}>{error}</p>
       )}
 
-      {(connectionUrl || connectionMessage) && (
+      {connectionUrl && (
         <div
           style={{
             marginTop: 16,
@@ -307,7 +280,6 @@ export function AiEditSection({
             border: '1px solid #fde68a',
           }}
         >
-          {connectionUrl && (
           <div>
             <span style={{ display: 'block', fontSize: 13, fontWeight: 700 }}>
               {adminText(locale, 'aiEditConnectUrlLabel')}
@@ -343,53 +315,6 @@ export function AiEditSection({
               {adminText(locale, 'aiEditConnectUrlNote')}
             </p>
           </div>
-          )}
-          {connectionMessage && (
-            <div style={{ marginTop: connectionUrl ? 18 : 0 }}>
-              <p
-                style={{
-                  fontSize: 12.5,
-                  color: '#64748b',
-                  marginTop: 0,
-                  marginBottom: 0,
-                }}
-              >
-                {adminText(locale, 'aiEditConnectMessageFallbackNote')}
-              </p>
-              <span
-                style={{
-                  display: 'block',
-                  fontSize: 13,
-                  fontWeight: 600,
-                  marginTop: 8,
-                }}
-              >
-                {adminText(locale, 'aiEditConnectMessageLabel')}
-              </span>
-              <pre
-                style={{
-                  fontSize: 12.5,
-                  lineHeight: 1.7,
-                  whiteSpace: 'pre-wrap',
-                  wordBreak: 'break-word',
-                  backgroundColor: '#ffffff',
-                  border: '1px solid #e2e8f0',
-                  borderRadius: 8,
-                  padding: '10px 12px',
-                  marginTop: 6,
-                  fontFamily: 'inherit',
-                }}
-              >
-                {connectionMessage}
-              </pre>
-              <button
-                onClick={() => void handleCopyMessage()}
-                style={{ ...smallButtonStyle, marginTop: 10 }}
-              >
-                {adminText(locale, 'aiEditCopyMessageButton')}
-              </button>
-            </div>
-          )}
         </div>
       )}
 
