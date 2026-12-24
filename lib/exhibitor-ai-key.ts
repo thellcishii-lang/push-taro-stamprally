@@ -25,6 +25,7 @@ import {
   aiEditKeyLookupHash,
   evaluateAiEditQuota,
   generateAiEditKeyMaterial,
+  isAiEditKeyExpired,
   readAiEditQuotaState,
   type AiEditKeyMaterial,
   type AiEditKeySummary,
@@ -134,7 +135,7 @@ const DUMMY_EXHIBITOR_AI_KEY_HASH =
 /**
  * キー単体から所属（プロジェクト・参加店）を特定する（/api/ai/v1/me 用）。
  * 検索用ハッシュでコレクショングループ検索して候補を絞り、本照合は
- * scrypt で行う。失効済みは候補から外す。検索用ハッシュを持たない
+ * scrypt で行う。失効済み・期限切れは候補から外す。検索用ハッシュを持たない
  * キーは引けない（再発行が必要）。
  */
 export async function findExhibitorAiKey(
@@ -151,6 +152,7 @@ export async function findExhibitorAiKey(
     const data = doc.data();
     return (
       !data.revokedAt &&
+      !isAiEditKeyExpired(data) &&
       typeof data.keyHash === 'string' &&
       data.keyHash &&
       typeof data.exhibitorId === 'string' &&

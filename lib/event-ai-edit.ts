@@ -474,6 +474,31 @@ export async function verifyAiEditKey(
   return null;
 }
 
+/**
+ * キーの有効期限切れ判定（純粋関数）。現在の発行では expiresAt を
+ * 保存していない（失効だけ）ため通常は false。将来 expiresAt
+ * （Timestamp / Date / ISO文字列）を持つキーが入っても、期限切れを
+ * 有効として扱わないための防御（接続URL /ai-connect/{key} では
+ * 無効・失効済み・期限切れを区別せず同じ 404 に倒す）。
+ */
+export function isAiEditKeyExpired(
+  data: FirebaseFirestore.DocumentData | undefined,
+  now: Date = new Date(),
+): boolean {
+  const raw = data?.expiresAt;
+  if (!raw) return false;
+  const date =
+    typeof raw?.toDate === 'function'
+      ? raw.toDate()
+      : raw instanceof Date
+        ? raw
+        : typeof raw === 'string'
+          ? new Date(raw)
+          : null;
+  if (!date || Number.isNaN(date.getTime())) return false;
+  return date.getTime() <= now.getTime();
+}
+
 export interface ResolvedAiEditKey {
   eventId: string;
   keyId: string;
@@ -481,11 +506,13 @@ export interface ResolvedAiEditKey {
 }
 
 /**
- * キー単体から所属プロジェクトを特定する（発見エンドポイント用）。
+ * キー単体から所属プロジェクトを特定する（発見エンドポイントと
+ * 接続URL /ai-connect/{key} 用）。
  * 主催者がプロジェクトIDを知らなくてよいよう、AI はキーだけで接続し、
  * まずこの関数で自分のプロジェクトを引く（初詣と同じ作法）。
  * 検索用ハッシュ（keyLookupHash）でコレクショングループ検索して候補を
- * 絞り、本照合は従来どおり scrypt で行う。失効済みは候補から外す。
+ * 絞り、本照合は従来どおり scrypt で行う。失効済み・期限切れは
+ * 候補から外す。
  * 検索用ハッシュを持たない旧キー（この変更前に発行されたキー）は
  * 引けないため、主催者に再発行してもらう前提。
  */
@@ -501,7 +528,12 @@ export async function findAiEditKeyEvent(
     .get();
   const candidates = snap.docs.filter((doc) => {
     const data = doc.data();
-    return !data.revokedAt && typeof data.keyHash === 'string' && data.keyHash;
+    return (
+      !data.revokedAt &&
+      !isAiEditKeyExpired(data) &&
+      typeof data.keyHash === 'string' &&
+      data.keyHash
+    );
   });
   if (candidates.length === 0) {
     await verifyQueueKeyHash(key, DUMMY_AI_EDIT_KEY_HASH);
