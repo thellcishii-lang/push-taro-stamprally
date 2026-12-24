@@ -11,10 +11,23 @@
 //   保存しない）。キー（主催者 aiEditKeys / 参加店・協賛
 //   exhibitorAiKeys）に紐づき、キーが失効していれば開けない。
 // - 消費はトランザクションで原子的に行う（同時アクセスでも1回だけ）。
-//   消費時にキーを新しい平文へ差し替える（キーの平文を保存せずに
-//   その1回の応答でだけ渡すため。発行直後のキー平文は誰にも渡らず、
-//   連携URLを開いたAIだけが使えるキーを受け取る）。
-import { createHash, randomBytes } from 'node:crypto';
+// - 発行画面には連携URLと並べて、キー入りの接続メッセージも出す
+//   （URLを開けないAI向けの予備。2026-12-24 復活）。そのため消費で
+//   キーを差し替えてはいけない（メッセージのキーが死ぬ）。代わりに
+//   発行時に、キー平文を「トークン平文から導いた鍵」で暗号化した
+//   暗号文だけをトークンのドキュメントに置く。消費時は提示された
+//   トークンで復号し、発行画面のメッセージと同じキーをそのまま
+//   返す。平文は保存されず、ドキュメントだけが漏れても（IDは
+//   トークンのハッシュ）復号できない。消費したら暗号文は消す。
+// - 暗号文を持たない旧トークン（この変更前に発行され、接続
+//   メッセージが画面に出ていなかった分）は、従来どおり消費時に
+//   キーを新しい平文へ差し替えて返す（24時間で自然に無くなる）。
+import {
+  createCipheriv,
+  createDecipheriv,
+  createHash,
+  randomBytes,
+} from 'node:crypto';
 import { FieldValue, type Firestore } from 'firebase-admin/firestore';
 import { hashQueueKey } from './event-social';
 import {
@@ -43,13 +56,60 @@ export interface ConsumedAiConnectToken {
   eventId: string;
   exhibitorId: string | null;
   keyId: string;
-  /** 消費時に差し替えた新しいキー平文（この応答でだけ渡す） */
+  /**
+   * キー平文（この応答で渡す）。発行画面の接続メッセージに出した
+   * キーと同一（旧トークンの場合だけ、消費時に差し替えた新しいキー）。
+   */
   key: string;
 }
 
 /** トークンの保存用ハッシュ（純粋関数）。ドキュメントIDに使う。 */
 export function aiConnectTokenHash(token: string): string {
   return createHash('sha256').update(token, 'utf8').digest('hex');
+}
+
+/** トークン平文から、キー暗号化用の鍵を導く（トークンは32バイト乱数）。 */
+function keyEncryptionKey(token: string): Buffer {
+  return createHash('sha256')
+    .update(`push-taro ai-connect v1:${token}`, 'utf8')
+    .digest();
+}
+
+/**
+ * キー平文をトークンで暗号化する（AES-256-GCM）。
+ * 形式は base64url(iv | 認証タグ | 暗号文)。平文は保存しない。
+ */
+function encryptKeyForToken(token: string, key: string): string {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', keyEncryptionKey(token), iv);
+  const ciphertext = Buffer.concat([
+    cipher.update(key, 'utf8'),
+    cipher.final(),
+  ]);
+  return Buffer.concat([iv, cipher.getAuthTag(), ciphertext]).toString(
+    'base64url',
+  );
+}
+
+/** encryptKeyForToken の復号。改ざん・別トークンでは null。 */
+function decryptKeyForToken(token: string, stored: string): string | null {
+  try {
+    const raw = Buffer.from(stored, 'base64url');
+    if (raw.length <= 12 + 16) return null;
+    const decipher = createDecipheriv(
+      'aes-256-gcm',
+      keyEncryptionKey(token),
+      raw.subarray(0, 12),
+    );
+    decipher.setAuthTag(raw.subarray(12, 12 + 16));
+    const key = Buffer.concat([
+      decipher.update(raw.subarray(12 + 16)),
+      decipher.final(),
+    ]).toString('utf8');
+    return key || null;
+  } catch {
+    return null;
+  }
 }
 
 function toDate(value: unknown): Date | null {
@@ -68,7 +128,8 @@ function toDate(value: unknown): Date | null {
 /**
  * ワンタイムトークンを発行する。戻り値の token（平文）は連携URLに
  * 入れて一度だけ表示する前提。ドキュメントにはハッシュ（ID）・
- * 紐づくキー・期限だけを保存する。
+ * 紐づくキー・期限と、トークンで暗号化したキー暗号文だけを保存する
+ * （input.key は発行直後のキー平文。平文そのものは保存しない）。
  */
 export async function issueAiConnectToken(
   db: Firestore,
@@ -76,6 +137,8 @@ export async function issueAiConnectToken(
     eventId: string;
     kind: AiConnectTokenKind;
     keyId: string;
+    /** 発行直後のキー平文（接続メッセージに出すものと同一） */
+    key: string;
     exhibitorId?: string | null;
   },
   now: Date = new Date(),
@@ -90,6 +153,7 @@ export async function issueAiConnectToken(
       kind: input.kind,
       keyId: input.keyId,
       exhibitorId: input.exhibitorId ?? null,
+      keyCiphertext: encryptKeyForToken(token, input.key),
       createdAt: FieldValue.serverTimestamp(),
       expiresAt,
       consumedAt: null,
@@ -99,9 +163,12 @@ export async function issueAiConnectToken(
 
 /**
  * ワンタイムトークンを消費する。未消費・期限内・紐づくキーが有効な
- * ときだけ、消費済みにしてキーを新しい平文へ差し替え、その平文を
- * 返す。それ以外（存在しない・消費済み・期限切れ・キー失効）は
- * 理由を区別せず null（呼び出し側は同じ 404 に倒す）。
+ * ときだけ、消費済みにしてキー平文を返す。返すキーは発行画面の
+ * 接続メッセージに出したキーと同一で、消費後もメッセージのキーは
+ * そのまま使える（暗号文を持たない旧トークンだけ、従来どおり
+ * キーを差し替えて新しい平文を返す）。それ以外（存在しない・
+ * 消費済み・期限切れ・キー失効・復号失敗）は理由を区別せず null
+ * （呼び出し側は同じ 404 に倒す）。
  */
 export async function consumeAiConnectToken(
   db: Firestore,
@@ -111,9 +178,10 @@ export async function consumeAiConnectToken(
   const token = typeof presented === 'string' ? presented.trim() : '';
   if (!token || token.length > 200 || /\s/.test(token)) return null;
 
-  // 差し替え先のキー素材とハッシュはトランザクションの外で用意する
-  // （scrypt は重いのでトランザクション内では計算しない。無効な
-  // トークンでも同じだけ時間をかけて、存在の有無を時間差で漏らさない）。
+  // 旧トークン用の差し替え先キー素材とハッシュはトランザクションの
+  // 外で用意する（scrypt は重いのでトランザクション内では計算しない。
+  // 無効なトークンでも同じだけ時間をかけて、存在の有無を時間差で
+  // 漏らさない）。
   const rotated = generateAiEditKeyMaterial();
   const rotatedHash = await hashQueueKey(rotated.key);
   const rotatedLookupHash = aiEditKeyLookupHash(rotated.key);
@@ -163,6 +231,24 @@ export async function consumeAiConnectToken(
       return null;
     }
 
+    const storedCiphertext =
+      typeof data.keyCiphertext === 'string' && data.keyCiphertext
+        ? data.keyCiphertext
+        : null;
+    if (storedCiphertext) {
+      // 発行画面の接続メッセージと同じキーを返す。キー自体は
+      // 差し替えないので、メッセージのキーも消費後そのまま使える。
+      const key = decryptKeyForToken(token, storedCiphertext);
+      if (!key) return null;
+      transaction.update(tokenRef, {
+        consumedAt: now,
+        keyCiphertext: null,
+      });
+      return { kind, eventId, exhibitorId, keyId, key };
+    }
+
+    // 旧トークン（暗号文なし・接続メッセージ未表示）: 従来どおり
+    // キーを差し替えて、その応答でだけ新しい平文を渡す。
     transaction.update(tokenRef, { consumedAt: now });
     transaction.update(keyRef, {
       keyHash: rotatedHash,

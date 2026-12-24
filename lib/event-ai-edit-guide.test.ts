@@ -96,12 +96,17 @@ describe('buildAiConnectionMessage（主催者向け接続メッセージ）', (
       key: 'test-key',
     });
     expect(message).toContain('https://example.com/ai-edit-guide');
+    expect(message).toContain('- プロジェクトID: evt-1');
     expect(message).toContain(
-      'APIのベースURL: https://example.com/api/ai/v1/events/evt-1',
+      '- APIのベースURL: https://example.com/api/ai/v1/events/evt-1',
     );
-    expect(message).toContain('X-AI-Key: test-key');
-    expect(message).toContain('/setup-status');
+    expect(message).toContain(
+      '- セットアップ状況（最初に取得）: https://example.com/api/ai/v1/events/evt-1/setup-status',
+    );
+    expect(message).toContain('- AI編集キー: test-key');
+    expect(message).toContain('- 認証ヘッダ: X-AI-Key: test-key');
     expect(message).toContain('はじめの進め方（ガイド付きセットアップ）');
+    expect(message).toContain('質問に答えることと画像を渡すことだけ');
   });
 
   it('キー未指定はプレースホルダになる', () => {
@@ -127,10 +132,17 @@ describe('buildExhibitorAiConnectionMessage', () => {
       origin: 'https://example.com',
       kind: 'shop',
       key: 'test-key',
+      eventId: 'evt-1',
+      exhibitorId: 'shop-1',
     });
     expect(message).toContain('https://example.com/ai-edit-guide');
-    expect(message).toContain('https://example.com/api/ai/v1/me');
-    expect(message).toContain('X-AI-Key: test-key');
+    expect(message).toContain('- プロジェクトID: evt-1');
+    expect(message).toContain('- 参加店・協賛ID: shop-1');
+    expect(message).toContain(
+      '- 最初のアクセス先: https://example.com/api/ai/v1/me',
+    );
+    expect(message).toContain('- 自分専用キー: test-key');
+    expect(message).toContain('- 認証ヘッダ: X-AI-Key: test-key');
     expect(message).toContain('私のお店');
   });
 
@@ -219,16 +231,18 @@ describe('buildAiConnectUrl / buildAiConnectPage（連携URL形式）', () => {
     );
   });
 
-  it('接続ページ1枚にベースURL・キー・最初の一手・ガイド全文が入る', () => {
+  it('接続ページは軽く、ID・ベースURL・キー・最初の一手・ガイドURLが入る（ガイド全文は載せない）', () => {
     const page = buildAiConnectPage({
       origin: 'https://example.com/',
       eventId: 'proj-1',
       key: 'ai-key-123',
     });
+    expect(page).toContain('- プロジェクトID: proj-1');
     expect(page).toContain(
       '- APIのベースURL: https://example.com/api/ai/v1/events/proj-1',
     );
-    expect(page).toContain('X-AI-Key: ai-key-123');
+    expect(page).toContain('- AI編集キー: ai-key-123');
+    expect(page).toContain('- 認証ヘッダ: X-AI-Key: ai-key-123');
     expect(page).toContain('https://example.com/ai-edit-guide');
     expect(page).toContain(
       'ベースURLには私のプロジェクトIDが入っています。ガイド中の {eventId} はこのベースURLのプロジェクトID部分です。プロジェクトIDやURLを推測したり組み立て直したりせず、このベースURLをそのまま使ってください。',
@@ -238,9 +252,10 @@ describe('buildAiConnectUrl / buildAiConnectPage（連携URL形式）', () => {
     );
     expect(page).toContain('はじめの進め方（ガイド付きセットアップ）');
     expect(page).toContain('質問に答えることと画像を渡すことだけ');
-    // ガイド全文が続き、{eventId} は実IDに置き換え済み
-    expect(page).toContain('できること（エンドポイント）');
-    expect(page).toContain('必ず守る確認ルール');
+    // ガイド全文は載せず、ガイドURLを取得して読んでもらう（軽い応答）
+    expect(page).not.toContain('できること（エンドポイント）');
+    expect(page).not.toContain('必ず守る確認ルール');
+    expect(page.length).toBeLessThan(3000);
     expect(page).not.toContain('/api/ai/v1/events/{eventId}');
     expect(page).not.toContain('飯能');
   });
@@ -249,9 +264,17 @@ describe('buildAiConnectUrl / buildAiConnectPage（連携URL形式）', () => {
     const page = buildExhibitorAiConnectPage({
       origin: 'https://example.com/',
       key: 'shop-key-1',
+      eventId: 'proj-1',
+      exhibitorId: 'shop-1',
     });
-    expect(page).toContain('https://example.com/api/ai/v1/me');
-    expect(page).toContain('X-AI-Key: shop-key-1');
+    expect(page).toContain('- プロジェクトID: proj-1');
+    expect(page).toContain('- 参加店・協賛ID: shop-1');
+    expect(page).toContain(
+      '- 最初のアクセス先: https://example.com/api/ai/v1/me',
+    );
+    expect(page).toContain('- 自分専用キー: shop-key-1');
+    expect(page).toContain('- 認証ヘッダ: X-AI-Key: shop-key-1');
+    expect(page.length).toBeLessThan(3000);
     expect(page).toContain('https://example.com/ai-edit-guide');
     expect(page).toContain('私のお店・会社の情報の編集だけ');
     expect(page).toContain('ページ作りの進め方（基本形）');

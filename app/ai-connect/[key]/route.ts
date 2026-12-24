@@ -1,8 +1,12 @@
 // app/ai-connect/[key]/route.ts
 // AI連携URL（/ai-connect/{token}）。キー発行時に画面へ出る1つのURLで、
 // 主催者（参加店・協賛も同じ）はこれをコピーして自分の AI に渡すだけ。
-// AI が開くと、説明（ガイド全文）・実プロジェクトID入りのベースURL・
-// キー・最初の一手が入った text/plain の Markdown が返る。
+// AI が開くと、実プロジェクトID入りのベースURL・キー・最初の一手・
+// ガイドURLが入った軽い Markdown が返る（ガイド全文は載せない。
+// 大きな応答はAI側の取得で失敗・切り捨てされやすいため）。
+// 既定は text/plain。Accept に text/html を含む取得（ブラウザや
+// HTML前提の取得ツール）には、同じ本文を <pre> に入れた最小の
+// HTML で返す（本文の内容は同一）。
 //
 // ワンタイム（2026-12-24 石井さん）:
 // - 開けるのは1度だけ・発行から24時間以内だけ。最初に開いたAIだけが
@@ -18,6 +22,9 @@
 //   no-referrer で、検索・キャッシュ・参照元にトークンを残さない。
 // - 取得だけではレート制限を消費せず、最終利用時刻も更新しない
 //   （説明を読む行為はAPI利用ではない）。
+// - 発行画面の接続メッセージに出したキーと、ここで返すキーは同一
+//   （lib/ai-connect-token.ts）。URLを開けなかったAIには、画面の
+//   接続メッセージを貼り直せば同じキーで接続できる。
 import { db } from '@/lib/firebase-admin';
 import { consumeAiConnectToken } from '@/lib/ai-connect-token';
 import {
@@ -45,6 +52,35 @@ const NOT_FOUND_BODY = [
 
 function plain(body: string, status: number): Response {
   return new Response(body, { status, headers: HEADERS });
+}
+
+function escapeHtml(text: string): string {
+  return text
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;');
+}
+
+/**
+ * 成功応答だけ、Accept に応じて HTML でも返す（本文は同一）。
+ * 404・503 は形式によらず同じ平文に倒す（理由を区別しないため）。
+ */
+function page(request: Request, body: string): Response {
+  const accept = (request.headers.get('accept') ?? '').toLowerCase();
+  if (!accept.includes('text/html')) return plain(body, 200);
+  const html = [
+    '<!doctype html>',
+    '<html lang="ja"><head><meta charset="utf-8">',
+    '<meta name="robots" content="noindex, nofollow">',
+    '<title>Push-taro スタンプラリー AI接続ページ</title></head>',
+    `<body><pre>${escapeHtml(body)}</pre></body></html>`,
+    '',
+  ].join('\n');
+  return new Response(html, {
+    status: 200,
+    headers: { ...HEADERS, 'Content-Type': 'text/html; charset=utf-8' },
+  });
 }
 
 /** プリフェッチ・先読みの取得かどうか（消費してはいけない取得）。 */
@@ -95,18 +131,23 @@ export async function GET(
     const consumed = await consumeAiConnectToken(db, token);
     if (!consumed) return plain(NOT_FOUND_BODY, 404);
     if (consumed.kind === 'organizer') {
-      return plain(
+      return page(
+        request,
         buildAiConnectPage({
           origin,
           eventId: consumed.eventId,
           key: consumed.key,
         }),
-        200,
       );
     }
-    return plain(
-      buildExhibitorAiConnectPage({ origin, key: consumed.key }),
-      200,
+    return page(
+      request,
+      buildExhibitorAiConnectPage({
+        origin,
+        key: consumed.key,
+        eventId: consumed.eventId,
+        exhibitorId: consumed.exhibitorId,
+      }),
     );
   } catch (error) {
     // トークン・キーはログに残さない。詳細も本文に出さない。
