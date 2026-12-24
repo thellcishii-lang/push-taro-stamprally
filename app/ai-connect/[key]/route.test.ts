@@ -1,6 +1,7 @@
 // app/ai-connect/[key]/route.test.ts
 // AI連携URL（/ai-connect/{token}、ワンタイム・24時間）:
-// - 未消費トークンでは、説明・ベースURL・キーが入ったページが返る
+// - 未消費トークンでは、ベースURL・キー・最初の一手が入った軽い
+//   ページが返る（Accept: text/html には同じ本文のHTMLで返す）
 // - 消費済み・期限切れ・失効済み・存在しない（消費で引けない）ものは
 //   理由を区別しない 404 で、トークンやプロジェクト情報を漏らさない
 // - HEAD とプリフェッチでは消費しない
@@ -38,7 +39,7 @@ describe('GET /ai-connect/[key]', () => {
       eventId: 'proj-1',
       exhibitorId: null,
       keyId: 'aikey_1',
-      key: 'rotated-key',
+      key: 'issued-key',
     });
 
     const res = await GET(requestFor('good-token'), paramsFor('good-token'));
@@ -52,7 +53,8 @@ describe('GET /ai-connect/[key]', () => {
     expect(body).toContain(
       '- APIのベースURL: https://example.com/api/ai/v1/events/proj-1',
     );
-    expect(body).toContain('X-AI-Key: rotated-key');
+    expect(body).toContain('- プロジェクトID: proj-1');
+    expect(body).toContain('X-AI-Key: issued-key');
     expect(body).toContain('このページは1度だけ開けます');
     expect(body).toContain('/setup-status');
     expect(body).toContain('はじめの進め方（ガイド付きセットアップ）');
@@ -69,7 +71,7 @@ describe('GET /ai-connect/[key]', () => {
       eventId: 'proj-1',
       exhibitorId: 'shop-1',
       keyId: 'aikey_2',
-      key: 'rotated-shop-key',
+      key: 'issued-shop-key',
     });
 
     const res = await GET(requestFor('shop-token'), paramsFor('shop-token'));
@@ -79,11 +81,37 @@ describe('GET /ai-connect/[key]', () => {
     expect(res.headers.get('cache-control')).toBe('no-store');
     expect(res.headers.get('x-robots-tag')).toBe('noindex, nofollow');
     expect(body).toContain('https://example.com/api/ai/v1/me');
-    expect(body).toContain('X-AI-Key: rotated-shop-key');
+    expect(body).toContain('- 参加店・協賛ID: shop-1');
+    expect(body).toContain('X-AI-Key: issued-shop-key');
     expect(body).toContain('このページは1度だけ開けます');
     expect(body).toContain('ページ作りの進め方（基本形）');
     // 主催者用ベースURL（プロジェクトID入り）は出さない
     expect(body).not.toContain('/api/ai/v1/events/proj-1');
+  });
+
+  it('Accept: text/html には同じ本文をHTMLで返し、本文はエスケープされる', async () => {
+    mocks.consumeAiConnectToken.mockResolvedValue({
+      kind: 'organizer',
+      eventId: 'proj-1',
+      exhibitorId: null,
+      keyId: 'aikey_1',
+      key: 'key<with>&"chars"',
+    });
+    const res = await GET(
+      requestFor('good-token', { accept: 'text/html,application/xhtml+xml' }),
+      paramsFor('good-token'),
+    );
+    const body = await res.text();
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toContain('text/html');
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    expect(res.headers.get('x-robots-tag')).toBe('noindex, nofollow');
+    expect(body).toContain('<meta name="robots" content="noindex, nofollow">');
+    expect(body).toContain('X-AI-Key: key&lt;with&gt;&amp;&quot;chars&quot;');
+    expect(body).not.toContain('key<with>');
+    expect(body).toContain(
+      'https://example.com/api/ai/v1/events/proj-1/setup-status',
+    );
   });
 
   it('消費済み・期限切れ・失効済みは同じ404で、情報を漏らさない', async () => {
@@ -100,6 +128,14 @@ describe('GET /ai-connect/[key]', () => {
     expect(body).not.toContain('used-or-expired-token');
     expect(body).not.toContain('X-AI-Key');
     expect(body).not.toContain('/api/ai/v1/events/');
+    // HTMLで取りに来ても404は同じ平文（理由を区別しない）
+    const htmlRes = await GET(
+      requestFor('used-or-expired-token', { accept: 'text/html' }),
+      paramsFor('used-or-expired-token'),
+    );
+    expect(htmlRes.status).toBe(404);
+    expect(htmlRes.headers.get('content-type')).toContain('text/plain');
+    expect(await htmlRes.text()).toBe(body);
   });
 
   it('トークンの形から外れる値は消費せず404になる', async () => {

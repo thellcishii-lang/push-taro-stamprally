@@ -1,9 +1,10 @@
 // app/api/events/[eventId]/exhibitor-ai-keys/route.ts
 // 参加店・協賛の自分専用AIキー: 自分の画面（店舗専用ページ）からの
 // 発行・一覧。実行できるのは参加店セッションだけ（自分の分のみ）。
-// 発行時に返すのは、1度だけ開けるAI連携URL用のワンタイムトークン
-// だけ（キー平文は返さない。連携URLを開いたAIだけが、その応答で
-// 新しいキー平文を受け取る。lib/ai-connect-token.ts）。
+// 発行時に返すのは、1度だけ開けるAI連携URL用のワンタイムトークンと、
+// キー平文（発行画面で連携URLと並べて出す接続メッセージ用。URLを
+// 開けないAI向けの予備で、連携URLを開いて受け取るキーと同一。
+// lib/ai-connect-token.ts）。キー平文を返すのはこの発行応答だけ。
 // 権限は自分のレコードだけに限定される（lib/exhibitor-ai-key.ts）。
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/firebase-admin';
@@ -57,11 +58,14 @@ export async function POST(
     eventId,
     kind: 'exhibitor',
     keyId: material.keyId,
+    key: material.key,
     exhibitorId: guard.exhibitor.id,
   });
   return NextResponse.json(
     {
       keyId: material.keyId,
+      key: material.key,
+      exhibitorId: guard.exhibitor.id,
       connectToken: connect.token,
       connectExpiresAt: connect.expiresAt,
     },

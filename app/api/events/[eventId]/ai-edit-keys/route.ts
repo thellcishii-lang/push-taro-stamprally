@@ -2,8 +2,10 @@
 // AI編集キーの発行と一覧（主催者）。
 // このキーは、主催者自身の AI が AI側 API（/api/ai/v1/...）を叩くための
 // 認証情報。発行時（POST）に返すのは、1度だけ開けるAI連携URL用の
-// ワンタイムトークンだけ（キー平文は返さない。連携URLを開いたAIだけが、
-// その応答で新しいキー平文を受け取る。lib/ai-connect-token.ts）。
+// ワンタイムトークンと、キー平文（発行画面で連携URLと並べて出す
+// 接続メッセージ用。URLを開けないAI向けの予備で、連携URLを開いて
+// 受け取るキーと同一。lib/ai-connect-token.ts）。キー平文を返すのは
+// この発行応答だけ。
 // GET ではメタ情報（ラベル・発行日時・最終利用・失効状態）だけを返す
 // （平文・ハッシュは絶対に返さない）。保存はハッシュのみ
 // （lib/event-ai-edit.ts。SNS 投稿キューキーと同じ方式）。
@@ -44,10 +46,12 @@ export async function POST(
     eventId,
     kind: 'organizer',
     keyId: material.keyId,
+    key: material.key,
   });
   return NextResponse.json({
     ok: true,
     keyId: material.keyId,
+    key: material.key,
     connectToken: connect.token,
     connectExpiresAt: connect.expiresAt,
   });
