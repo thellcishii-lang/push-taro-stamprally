@@ -1,19 +1,23 @@
 // lib/ai-connect-token.test.ts
-// AI連携URLのワンタイムトークンのテスト（フェイク Firestore）:
-// - 発行したトークンは1度だけ消費でき、消費で受け取るキーは
-//   発行画面の接続メッセージに出したキーと同一（消費後も
-//   メッセージのキーがそのまま効く）
-// - 暗号文を持たない旧トークンは、従来どおり消費時にキーが差し替わる
-// - 2回目・24時間経過後・キー失効後は消費できない（null）
-// - トークン平文・キー平文は保存されない（ハッシュと暗号文のみ。
-//   消費したら暗号文も消える）
+// AI連携URLのトークンのテスト（フェイク Firestore。DX-taro形）:
+// - 発行したトークンは何度でも開け、受け取るキーは発行したキーと
+//   同一（ベースURLでの接続が失効まで使える）
+// - 本文表示猶予は最初に開いてから30分。過ぎても開けるが
+//   bodyVisible は false。未開封のまま24時間経過後は開けない
+// - 暗号文を持たない旧トークンは、最初に開いたときに1回だけキーが
+//   差し替わり、以後は同じキーが返る
+// - キー失効後は開けない（失効時の暗号文削除でも止まる）
+// - トークン平文・キー平文は保存されない（ハッシュと暗号文のみ）
 import { describe, expect, it } from 'vitest';
 import { FieldValue, type Firestore } from 'firebase-admin/firestore';
 import {
+  AI_CONNECT_PAGE_WINDOW_MS,
   AI_CONNECT_TOKEN_TTL_MS,
   aiConnectTokenHash,
-  consumeAiConnectToken,
+  invalidateAiConnectTokensForKey,
   issueAiConnectToken,
+  openAiConnectToken,
+  parseAiConnectToken,
 } from './ai-connect-token';
 import { findAiEditKeyEvent, issueAiEditKey, revokeAiEditKey } from './event-ai-edit';
 import { findExhibitorAiKey, issueExhibitorAiKey } from './exhibitor-ai-key';
@@ -133,8 +137,8 @@ function createFakeDb() {
 
 const NOW = new Date('2026-12-24T03:00:00.000Z');
 
-describe('ai-connect-token（ワンタイム・24時間）', () => {
-  it('主催者: 1度だけ消費でき、接続メッセージと同じキーが返って消費後も効く', async () => {
+describe('ai-connect-token（DX-taro形・30分猶予）', () => {
+  it('主催者: 何度でも開け、発行したキーと同じキーが返って効き続ける', async () => {
     const { db, store } = createFakeDb();
     const material = await issueAiEditKey(db, 'event-1', '自宅のClaude');
     const issued = await issueAiConnectToken(
@@ -159,29 +163,43 @@ describe('ai-connect-token（ワンタイム・24時間）', () => {
     expect(JSON.stringify(tokenDoc?.data)).not.toContain(issued.token);
     expect(JSON.stringify(tokenDoc?.data)).not.toContain(material.key);
 
-    const consumed = await consumeAiConnectToken(db, issued.token, NOW);
-    expect(consumed?.kind).toBe('organizer');
-    expect(consumed?.eventId).toBe('event-1');
-    // 接続メッセージに出したキーと同一が返る
-    expect(consumed?.key).toBe(material.key);
-    // 消費後もメッセージのキーでそのまま接続できる
+    // トークンはドットの無い1文字列
+    expect(issued.token).not.toContain('.');
+    expect(parseAiConnectToken(issued.token)).toBe(issued.token);
+    const opened = await openAiConnectToken(db, issued.token, NOW);
+    expect(opened?.kind).toBe('organizer');
+    expect(opened?.eventId).toBe('event-1');
+    // 発行したキーと同一が返る
+    expect(opened?.key).toBe(material.key);
+    expect(opened?.exhibitorKind).toBeNull();
+    expect(opened?.bodyVisible).toBe(true);
+    expect(opened?.openedAt.getTime()).toBe(NOW.getTime());
     expect(
       (await findAiEditKeyEvent(db, material.key))?.eventId,
     ).toBe('event-1');
-    // 消費したら暗号文は消えている
+    // 開いても暗号文は消えない（ベースURL中継で失効まで使う）
     const afterDoc = store.get(
       `aiConnectTokens/${aiConnectTokenHash(issued.token)}`,
     );
-    expect(afterDoc?.data.keyCiphertext).toBeNull();
-    // 2回目は開けない
-    expect(await consumeAiConnectToken(db, issued.token, NOW)).toBeNull();
-    // 2回目を開けなくても、メッセージのキーは効いたまま
-    expect(
-      (await findAiEditKeyEvent(db, material.key))?.eventId,
-    ).toBe('event-1');
+    expect(afterDoc?.data.keyCiphertext).toBeTruthy();
+    // 30分以内なら何度でも本文表示可で開ける
+    const within = new Date(NOW.getTime() + AI_CONNECT_PAGE_WINDOW_MS - 1000);
+    const reopened = await openAiConnectToken(db, issued.token, within);
+    expect(reopened?.key).toBe(material.key);
+    expect(reopened?.bodyVisible).toBe(true);
+    // 30分を過ぎると本文は出せないが、ベースURL接続用には開ける
+    const after30 = new Date(NOW.getTime() + AI_CONNECT_PAGE_WINDOW_MS + 1000);
+    const late = await openAiConnectToken(db, issued.token, after30);
+    expect(late?.key).toBe(material.key);
+    expect(late?.bodyVisible).toBe(false);
+    // 発行から24時間を過ぎても、一度開いていれば失効まで使える
+    const after24 = new Date(NOW.getTime() + AI_CONNECT_TOKEN_TTL_MS + 1000);
+    expect((await openAiConnectToken(db, issued.token, after24))?.key).toBe(
+      material.key,
+    );
   });
 
-  it('旧トークン（暗号文なし）は従来どおり消費時にキーが差し替わる', async () => {
+  it('旧トークン（暗号文なし）は最初に開いたとき1回だけキーが差し替わり、以後は同じキーが返る', async () => {
     const { db, store } = createFakeDb();
     const material = await issueAiEditKey(db, 'event-1', 'AI');
     const issued = await issueAiConnectToken(
@@ -199,17 +217,54 @@ describe('ai-connect-token（ワンタイム・24時間）', () => {
       `aiConnectTokens/${aiConnectTokenHash(issued.token)}`,
     );
     if (tokenDoc) delete tokenDoc.data.keyCiphertext;
-    const consumed = await consumeAiConnectToken(db, issued.token, NOW);
-    expect(consumed?.key).toBeTruthy();
-    expect(consumed?.key).not.toBe(material.key);
+    const opened = await openAiConnectToken(db, issued.token, NOW);
+    expect(opened?.key).toBeTruthy();
+    expect(opened?.key).not.toBe(material.key);
     expect(
-      (await findAiEditKeyEvent(db, consumed?.key))?.eventId,
+      (await findAiEditKeyEvent(db, opened?.key))?.eventId,
     ).toBe('event-1');
     expect(await findAiEditKeyEvent(db, material.key)).toBeNull();
+    // 2回目以降も差し替え後の同じキーが返る（ベースURLが使える）
+    const again = await openAiConnectToken(
+      db,
+      issued.token,
+      new Date(NOW.getTime() + AI_CONNECT_PAGE_WINDOW_MS + 1000),
+    );
+    expect(again?.key).toBe(opened?.key);
+    expect(again?.bodyVisible).toBe(false);
   });
 
-  it('参加店・協賛: 接続メッセージと同じキーが返って消費後も効く', async () => {
+  it('参加店・協賛: 発行したキーと同じキーが返り、区別も返る', async () => {
     const { db } = createFakeDb();
+    const material = await issueExhibitorAiKey(db, 'event-1', 'shop-1', 'AI');
+    const issued = await issueAiConnectToken(
+      db,
+      {
+        eventId: 'event-1',
+        kind: 'exhibitor',
+        keyId: material.keyId,
+        key: material.key,
+        exhibitorId: 'shop-1',
+        exhibitorKind: 'advertiser',
+      },
+      NOW,
+    );
+    const opened = await openAiConnectToken(db, issued.token, NOW);
+    expect(opened?.kind).toBe('exhibitor');
+    expect(opened?.exhibitorId).toBe('shop-1');
+    expect(opened?.exhibitorKind).toBe('advertiser');
+    expect(opened?.key).toBe(material.key);
+    expect(
+      (await findExhibitorAiKey(db, material.key))?.exhibitorId,
+    ).toBe('shop-1');
+    // 何度でも開ける（同じキー）
+    expect((await openAiConnectToken(db, issued.token, NOW))?.key).toBe(
+      material.key,
+    );
+  });
+
+  it('区別を持たない旧トークンは参加店レコードから区別を引く', async () => {
+    const { db, store } = createFakeDb();
     const material = await issueExhibitorAiKey(db, 'event-1', 'shop-1', 'AI');
     const issued = await issueAiConnectToken(
       db,
@@ -222,17 +277,20 @@ describe('ai-connect-token（ワンタイム・24時間）', () => {
       },
       NOW,
     );
-    const consumed = await consumeAiConnectToken(db, issued.token, NOW);
-    expect(consumed?.kind).toBe('exhibitor');
-    expect(consumed?.exhibitorId).toBe('shop-1');
-    expect(consumed?.key).toBe(material.key);
-    expect(
-      (await findExhibitorAiKey(db, material.key))?.exhibitorId,
-    ).toBe('shop-1');
-    expect(await consumeAiConnectToken(db, issued.token, NOW)).toBeNull();
+    // この変更前に発行されたトークンを再現する（区別を持たない）
+    const tokenDoc = store.get(
+      `aiConnectTokens/${aiConnectTokenHash(issued.token)}`,
+    );
+    if (tokenDoc) delete tokenDoc.data.exhibitorKind;
+    store.set('events/event-1/exhibitors/shop-1', {
+      data: { kind: 'advertiser' },
+    });
+    const opened = await openAiConnectToken(db, issued.token, NOW);
+    expect(opened?.exhibitorKind).toBe('advertiser');
+    expect(opened?.key).toBe(material.key);
   });
 
-  it('24時間を過ぎたら開けない', async () => {
+  it('未開封のまま24時間を過ぎたら開けない', async () => {
     const { db } = createFakeDb();
     const material = await issueAiEditKey(db, 'event-1', 'AI');
     const issued = await issueAiConnectToken(
@@ -241,7 +299,7 @@ describe('ai-connect-token（ワンタイム・24時間）', () => {
       NOW,
     );
     const after = new Date(NOW.getTime() + AI_CONNECT_TOKEN_TTL_MS + 1000);
-    expect(await consumeAiConnectToken(db, issued.token, after)).toBeNull();
+    expect(await openAiConnectToken(db, issued.token, after)).toBeNull();
   });
 
   it('キーが失効していたら開けない', async () => {
@@ -253,13 +311,55 @@ describe('ai-connect-token（ワンタイム・24時間）', () => {
       NOW,
     );
     await revokeAiEditKey(db, 'event-1', material.keyId);
-    expect(await consumeAiConnectToken(db, issued.token, NOW)).toBeNull();
+    expect(await openAiConnectToken(db, issued.token, NOW)).toBeNull();
   });
 
   it('存在しない・形の違うトークンは開けない', async () => {
     const { db } = createFakeDb();
-    expect(await consumeAiConnectToken(db, 'no-such-token', NOW)).toBeNull();
-    expect(await consumeAiConnectToken(db, 'a b', NOW)).toBeNull();
-    expect(await consumeAiConnectToken(db, '', NOW)).toBeNull();
+    expect(await openAiConnectToken(db, 'no-such-token', NOW)).toBeNull();
+    expect(await openAiConnectToken(db, 'a b', NOW)).toBeNull();
+    expect(await openAiConnectToken(db, '', NOW)).toBeNull();
+    expect(parseAiConnectToken('a.b.c')).toBeNull();
+  });
+
+  it('失効時の暗号文削除でベースURL接続も止まる', async () => {
+    const { db, store } = createFakeDb();
+    const material = await issueAiEditKey(db, 'event-1', 'AI');
+    const issued = await issueAiConnectToken(
+      db,
+      { eventId: 'event-1', kind: 'organizer', keyId: material.keyId, key: material.key },
+      NOW,
+    );
+    expect((await openAiConnectToken(db, issued.token, NOW))?.key).toBe(
+      material.key,
+    );
+    await invalidateAiConnectTokensForKey(db, {
+      eventId: 'event-1',
+      kind: 'organizer',
+      keyId: material.keyId,
+    });
+    const doc = store.get(
+      `aiConnectTokens/${aiConnectTokenHash(issued.token)}`,
+    );
+    expect(doc?.data.keyCiphertext).toBeNull();
+    expect(await openAiConnectToken(db, issued.token, NOW)).toBeNull();
+  });
+
+  it('旧仕様で消費済みのトークンは開けない', async () => {
+    const { db, store } = createFakeDb();
+    const material = await issueAiEditKey(db, 'event-1', 'AI');
+    const issued = await issueAiConnectToken(
+      db,
+      { eventId: 'event-1', kind: 'organizer', keyId: material.keyId, key: material.key },
+      NOW,
+    );
+    const doc = store.get(
+      `aiConnectTokens/${aiConnectTokenHash(issued.token)}`,
+    );
+    if (doc) {
+      doc.data.consumedAt = NOW;
+      doc.data.keyCiphertext = null;
+    }
+    expect(await openAiConnectToken(db, issued.token, NOW)).toBeNull();
   });
 });

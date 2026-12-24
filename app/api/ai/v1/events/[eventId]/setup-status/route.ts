@@ -9,6 +9,7 @@ import { listExhibitors, listCoupons } from '@/lib/event-coupon';
 import { listSitePages } from '@/lib/event-site-pages';
 import { listCampaigns } from '@/lib/event-push';
 import { deriveSetupStatus } from '@/lib/event-setup-status';
+import { resolvePublicOrigin } from '@/lib/app-origin';
 
 export const dynamic = 'force-dynamic';
 
@@ -28,7 +29,8 @@ export async function GET(
     listCampaigns(eventId),
   ]);
 
-  const origin = new URL(request.url).origin;
+  // 応答内のURLには公開 origin を使う（内部ホストを漏らさない）
+  const origin = resolvePublicOrigin(request);
   const status = deriveSetupStatus(
     event,
     {
