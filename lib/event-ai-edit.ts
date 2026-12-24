@@ -478,7 +478,7 @@ export async function verifyAiEditKey(
  * キーの有効期限切れ判定（純粋関数）。現在の発行では expiresAt を
  * 保存していない（失効だけ）ため通常は false。将来 expiresAt
  * （Timestamp / Date / ISO文字列）を持つキーが入っても、期限切れを
- * 有効として扱わないための防御（接続URL /ai-connect/{key} では
+ * 有効として扱わないための防御（連携URLの消費でも
  * 無効・失効済み・期限切れを区別せず同じ 404 に倒す）。
  */
 export function isAiEditKeyExpired(
@@ -506,8 +506,7 @@ export interface ResolvedAiEditKey {
 }
 
 /**
- * キー単体から所属プロジェクトを特定する（発見エンドポイントと
- * 接続URL /ai-connect/{key} 用）。
+ * キー単体から所属プロジェクトを特定する（発見エンドポイント用）。
  * 主催者がプロジェクトIDを知らなくてよいよう、AI はキーだけで接続し、
  * まずこの関数で自分のプロジェクトを引く（初詣と同じ作法）。
  * 検索用ハッシュ（keyLookupHash）でコレクショングループ検索して候補を

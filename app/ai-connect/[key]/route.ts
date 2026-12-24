@@ -1,25 +1,25 @@
 // app/ai-connect/[key]/route.ts
-// AI接続URL（/ai-connect/{key}）。キー発行時に管理画面へ出る1つのURLで、
+// AI連携URL（/ai-connect/{token}）。キー発行時に画面へ出る1つのURLで、
 // 主催者（参加店・協賛も同じ）はこれをコピーして自分の AI に渡すだけ。
 // AI が開くと、説明（ガイド全文）・実プロジェクトID入りのベースURL・
 // キー・最初の一手が入った text/plain の Markdown が返る。
 //
-// セキュリティ:
-// - 認証はURL内のキーそのもの（キー以外に認証は無い）。URLはキーと
-//   同じ扱い。サーバー側で保存済みキーと照合し（検索用ハッシュで
-//   候補を絞り、scrypt で本照合。lib/event-ai-edit.ts の
-//   findAiEditKeyEvent / lib/exhibitor-ai-key.ts の findExhibitorAiKey）、
-//   有効なキーでのみ接続情報を返す。
-// - 無効・失効済み・期限切れのキーは、理由を区別せず同じ 404 の
-//   平文だけを返す（プロジェクトやキーの存在を漏らさない。
-//   提示されたキーも本文に映さない）。
+// ワンタイム（2026-12-24 石井さん）:
+// - 開けるのは1度だけ・発行から24時間以内だけ。最初に開いたAIだけが
+//   全部をその1回の取得で読める（lib/ai-connect-token.ts が原子的に
+//   消費し、その応答でだけ新しいキー平文を渡す）。
+// - 2回目・期限切れ・失効済み・存在しないトークンは、理由を区別せず
+//   同じ 404 の平文だけを返す（プロジェクトやキーの存在を漏らさない。
+//   提示されたトークンも本文に映さない）。
+// - HEAD とプリフェッチ（Sec-Purpose / Purpose: prefetch 等）では
+//   消費しない（リンクプレビューや先読みで使えなくならないように、
+//   同じ 404 を返して消費は本当の取得まで取っておく）。
 // - noindex / nofollow、Cache-Control: no-store、Referrer-Policy:
-//   no-referrer で、検索・キャッシュ・参照元にキーを残さない。
+//   no-referrer で、検索・キャッシュ・参照元にトークンを残さない。
 // - 取得だけではレート制限を消費せず、最終利用時刻も更新しない
 //   （説明を読む行為はAPI利用ではない）。
 import { db } from '@/lib/firebase-admin';
-import { findAiEditKeyEvent } from '@/lib/event-ai-edit';
-import { findExhibitorAiKey } from '@/lib/exhibitor-ai-key';
+import { consumeAiConnectToken } from '@/lib/ai-connect-token';
 import {
   buildAiConnectPage,
   buildExhibitorAiConnectPage,
@@ -37,9 +37,9 @@ const HEADERS = {
 } as const;
 
 const NOT_FOUND_BODY = [
-  'この接続URLは使えません。',
-  'キーが失効しているか、URLが間違っている可能性があります。',
-  '発行した人に、管理画面で新しいキーを発行して、接続URLを渡し直してもらってください。',
+  'この連携URLは使えません。',
+  'すでに開かれているか、期限が切れているか、URLが間違っている可能性があります。',
+  '発行した人に、新しいAI連携URLを発行して渡し直してもらってください。',
   '',
 ].join('\n');
 
@@ -47,25 +47,43 @@ function plain(body: string, status: number): Response {
   return new Response(body, { status, headers: HEADERS });
 }
 
+/** プリフェッチ・先読みの取得かどうか（消費してはいけない取得）。 */
+function isPrefetch(request: Request): boolean {
+  const purpose = (
+    request.headers.get('sec-purpose') ??
+    request.headers.get('purpose') ??
+    ''
+  ).toLowerCase();
+  if (purpose.includes('prefetch') || purpose.includes('prerender')) {
+    return true;
+  }
+  if (request.headers.get('x-purpose')?.toLowerCase().includes('prefetch')) {
+    return true;
+  }
+  if (request.headers.get('next-router-prefetch') === '1') return true;
+  return false;
+}
+
 export async function GET(
   request: Request,
   { params }: { params: Promise<{ key: string }> },
 ) {
-  const { key: rawKey } = await params;
-  let key = '';
+  const { key: rawToken } = await params;
+  let token = '';
   try {
-    key = decodeURIComponent(rawKey ?? '').trim();
+    token = decodeURIComponent(rawToken ?? '').trim();
   } catch {
-    key = '';
+    token = '';
   }
-  // キーの形から外れるものは照合せず同じ 404 に倒す
-  // （発行キーは base64url。空白や長すぎる値はキーではない）。
-  if (!key || key.length > 200 || /\s/.test(key)) {
+  // トークンの形から外れるものは照合せず同じ 404 に倒す
+  // （発行トークンは base64url。空白や長すぎる値はトークンではない）。
+  // プリフェッチ・先読みでも消費せず同じ 404 に倒す。
+  if (!token || token.length > 200 || /\s/.test(token) || isPrefetch(request)) {
     return plain(NOT_FOUND_BODY, 404);
   }
 
   // ベースURLは、AI がこのページを開いたのと同じ origin で組み立てる
-  // （管理画面でコピーしたURLのホストと一致させる）。
+  // （画面でコピーしたURLのホストと一致させる）。
   let origin = resolveAppOrigin();
   try {
     origin = new URL(request.url).origin;
@@ -74,19 +92,26 @@ export async function GET(
   }
 
   try {
-    const organizer = await findAiEditKeyEvent(db, key);
-    if (organizer) {
+    const consumed = await consumeAiConnectToken(db, token);
+    if (!consumed) return plain(NOT_FOUND_BODY, 404);
+    if (consumed.kind === 'organizer') {
       return plain(
-        buildAiConnectPage({ origin, eventId: organizer.eventId, key }),
+        buildAiConnectPage({
+          origin,
+          eventId: consumed.eventId,
+          key: consumed.key,
+        }),
         200,
       );
     }
-    const exhibitor = await findExhibitorAiKey(db, key);
-    if (exhibitor) {
-      return plain(buildExhibitorAiConnectPage({ origin, key }), 200);
-    }
+    return plain(
+      buildExhibitorAiConnectPage({ origin, key: consumed.key }),
+      200,
+    );
   } catch (error) {
-    // キーはログに残さない。詳細も本文に出さない。
+    // トークン・キーはログに残さない。詳細も本文に出さない。
+    // 消費トランザクションが失敗した場合は未消費のままなので、
+    // もう一度開けばよい。
     console.error(
       '[ai-connect] 接続情報の取得に失敗しました:',
       error instanceof Error ? error.message : 'unknown error',
@@ -96,6 +121,12 @@ export async function GET(
       503,
     );
   }
+}
 
+/**
+ * HEAD では消費しない（Next.js は HEAD 未定義だと GET を実行して
+ * しまうため、明示的に同じ 404 を返して消費を防ぐ）。
+ */
+export async function HEAD() {
   return plain(NOT_FOUND_BODY, 404);
 }
