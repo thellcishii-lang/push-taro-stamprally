@@ -14,6 +14,7 @@ import {
   evaluateAiEditQuota,
   findAiEditKeyEvent,
   generateAiEditKeyMaterial,
+  isAiEditKeyExpired,
   issueAiEditKey,
   jstDayKey,
   listAiEditKeys,
@@ -459,5 +460,32 @@ describe('findAiEditKeyEvent（キーからのプロジェクト発見）', () =
     expect(await findAiEditKeyEvent(db, '')).toBeNull();
     await revokeAiEditKey(db, EVENT_ID, material.keyId);
     expect(await findAiEditKeyEvent(db, material.key)).toBeNull();
+  });
+});
+
+describe('isAiEditKeyExpired（期限切れ判定）', () => {
+  it('expiresAt が無い・読めない場合は期限切れにしない', () => {
+    expect(isAiEditKeyExpired(undefined)).toBe(false);
+    expect(isAiEditKeyExpired({})).toBe(false);
+    expect(isAiEditKeyExpired({ expiresAt: 'not-a-date' })).toBe(false);
+  });
+
+  it('過去の expiresAt は期限切れ、未来は有効（ISO文字列・Date・Timestamp）', () => {
+    const now = new Date('2026-12-24T00:00:00.000Z');
+    expect(
+      isAiEditKeyExpired({ expiresAt: '2026-12-23T00:00:00.000Z' }, now),
+    ).toBe(true);
+    expect(
+      isAiEditKeyExpired({ expiresAt: '2026-12-25T00:00:00.000Z' }, now),
+    ).toBe(false);
+    expect(
+      isAiEditKeyExpired({ expiresAt: new Date('2026-12-23') }, now),
+    ).toBe(true);
+    expect(
+      isAiEditKeyExpired(
+        { expiresAt: { toDate: () => new Date('2026-12-23') } },
+        now,
+      ),
+    ).toBe(true);
   });
 });
