@@ -1,7 +1,8 @@
 // app/ai-connect/[key]/route.test.ts
 // AI連携URL（/ai-connect/{token}、ワンタイム・24時間）:
-// - 未消費トークンでは、ベースURL・キー・最初の一手が入った軽い
-//   ページが返る（Accept: text/html には同じ本文のHTMLで返す）
+// - 未消費トークンでは、元の接続メッセージそのものが返る
+//   （見出し・ガイド全文など余分なものは足さない。Accept: text/html
+//   には同じ本文を <pre> に入れた最小HTMLで返す）
 // - 消費済み・期限切れ・失効済み・存在しない（消費で引けない）ものは
 //   理由を区別しない 404 で、トークンやプロジェクト情報を漏らさない
 // - HEAD とプリフェッチでは消費しない
@@ -18,6 +19,10 @@ vi.mock('@/lib/ai-connect-token', () => ({
 }));
 
 import { GET, HEAD } from './route';
+import {
+  buildAiConnectionMessage,
+  buildExhibitorAiConnectionMessage,
+} from '@/lib/event-ai-edit-guide';
 
 function requestFor(token: string, headers?: Record<string, string>) {
   return new Request(`https://example.com/ai-connect/${token}`, { headers });
@@ -33,7 +38,7 @@ beforeEach(() => {
 });
 
 describe('GET /ai-connect/[key]', () => {
-  it('主催者の未消費トークンでは接続ページ全文が返る', async () => {
+  it('主催者の未消費トークンでは接続メッセージそのものが返る', async () => {
     mocks.consumeAiConnectToken.mockResolvedValue({
       kind: 'organizer',
       eventId: 'proj-1',
@@ -50,26 +55,36 @@ describe('GET /ai-connect/[key]', () => {
     expect(res.headers.get('cache-control')).toBe('no-store');
     expect(res.headers.get('x-robots-tag')).toBe('noindex, nofollow');
     expect(res.headers.get('referrer-policy')).toBe('no-referrer');
+    // 本文は元の接続メッセージと完全一致（余分な見出し・注意書き・
+    // ガイド全文は足さない）
+    expect(body).toBe(
+      buildAiConnectionMessage({
+        origin: 'https://example.com',
+        eventId: 'proj-1',
+        key: 'issued-key',
+      }),
+    );
+    expect(body).toContain('https://example.com/ai-edit-guide');
+    expect(body).toContain('- プロジェクトID: proj-1');
     expect(body).toContain(
       '- APIのベースURL: https://example.com/api/ai/v1/events/proj-1',
     );
-    expect(body).toContain('- プロジェクトID: proj-1');
-    expect(body).toContain('X-AI-Key: issued-key');
-    expect(body).toContain('このページは1度だけ開けます');
-    expect(body).toContain('/setup-status');
-    expect(body).toContain('はじめの進め方（ガイド付きセットアップ）');
     expect(body).toContain(
-      'https://example.com/api/ai/v1/events/proj-1/setup-status',
+      '- セットアップ状況（最初に取得）: https://example.com/api/ai/v1/events/proj-1/setup-status',
     );
+    expect(body).toContain('- 認証ヘッダ: X-AI-Key: issued-key');
+    expect(body).toContain('はじめの進め方（ガイド付きセットアップ）');
+    expect(body).not.toContain('このページは1度だけ開けます');
     expect(body).not.toContain('/api/ai/v1/events/{eventId}');
     expect(body).not.toContain('good-token');
   });
 
-  it('参加店・協賛の未消費トークンでは自分専用の接続ページが返る', async () => {
+  it('参加店・協賛の未消費トークンでは接続メッセージそのものが返る', async () => {
     mocks.consumeAiConnectToken.mockResolvedValue({
       kind: 'exhibitor',
       eventId: 'proj-1',
       exhibitorId: 'shop-1',
+      exhibitorKind: 'advertiser',
       keyId: 'aikey_2',
       key: 'issued-shop-key',
     });
@@ -80,11 +95,23 @@ describe('GET /ai-connect/[key]', () => {
     expect(res.status).toBe(200);
     expect(res.headers.get('cache-control')).toBe('no-store');
     expect(res.headers.get('x-robots-tag')).toBe('noindex, nofollow');
-    expect(body).toContain('https://example.com/api/ai/v1/me');
+    // 本文は元の接続メッセージ（協賛の文面）と完全一致
+    expect(body).toBe(
+      buildExhibitorAiConnectionMessage({
+        origin: 'https://example.com',
+        kind: 'advertiser',
+        key: 'issued-shop-key',
+        eventId: 'proj-1',
+        exhibitorId: 'shop-1',
+      }),
+    );
+    expect(body).toContain('私の広告');
+    expect(body).toContain('- プロジェクトID: proj-1');
     expect(body).toContain('- 参加店・協賛ID: shop-1');
-    expect(body).toContain('X-AI-Key: issued-shop-key');
-    expect(body).toContain('このページは1度だけ開けます');
+    expect(body).toContain('https://example.com/api/ai/v1/me');
+    expect(body).toContain('- 認証ヘッダ: X-AI-Key: issued-shop-key');
     expect(body).toContain('ページ作りの進め方（基本形）');
+    expect(body).not.toContain('このページは1度だけ開けます');
     // 主催者用ベースURL（プロジェクトID入り）は出さない
     expect(body).not.toContain('/api/ai/v1/events/proj-1');
   });
@@ -112,6 +139,19 @@ describe('GET /ai-connect/[key]', () => {
     expect(body).toContain(
       'https://example.com/api/ai/v1/events/proj-1/setup-status',
     );
+    // <pre> の中身は平文の接続メッセージと同一（エスケープのみ）
+    const message = buildAiConnectionMessage({
+      origin: 'https://example.com',
+      eventId: 'proj-1',
+      key: 'key<with>&"chars"',
+    });
+    const pre = body.match(/<pre>([\s\S]*)<\/pre>/)?.[1] ?? '';
+    const unescaped = pre
+      .replaceAll('&quot;', '"')
+      .replaceAll('&gt;', '>')
+      .replaceAll('&lt;', '<')
+      .replaceAll('&amp;', '&');
+    expect(unescaped).toBe(message);
   });
 
   it('消費済み・期限切れ・失効済みは同じ404で、情報を漏らさない', async () => {

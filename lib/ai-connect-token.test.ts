@@ -1,8 +1,7 @@
 // lib/ai-connect-token.test.ts
 // AI連携URLのワンタイムトークンのテスト（フェイク Firestore）:
 // - 発行したトークンは1度だけ消費でき、消費で受け取るキーは
-//   発行画面の接続メッセージに出したキーと同一（消費後も
-//   メッセージのキーがそのまま効く）
+//   発行したキーと同一（消費後もそのまま効く）
 // - 暗号文を持たない旧トークンは、従来どおり消費時にキーが差し替わる
 // - 2回目・24時間経過後・キー失効後は消費できない（null）
 // - トークン平文・キー平文は保存されない（ハッシュと暗号文のみ。
@@ -134,7 +133,7 @@ function createFakeDb() {
 const NOW = new Date('2026-12-24T03:00:00.000Z');
 
 describe('ai-connect-token（ワンタイム・24時間）', () => {
-  it('主催者: 1度だけ消費でき、接続メッセージと同じキーが返って消費後も効く', async () => {
+  it('主催者: 1度だけ消費でき、発行したキーと同じキーが返って消費後も効く', async () => {
     const { db, store } = createFakeDb();
     const material = await issueAiEditKey(db, 'event-1', '自宅のClaude');
     const issued = await issueAiConnectToken(
@@ -162,9 +161,10 @@ describe('ai-connect-token（ワンタイム・24時間）', () => {
     const consumed = await consumeAiConnectToken(db, issued.token, NOW);
     expect(consumed?.kind).toBe('organizer');
     expect(consumed?.eventId).toBe('event-1');
-    // 接続メッセージに出したキーと同一が返る
+    // 発行したキーと同一が返る
     expect(consumed?.key).toBe(material.key);
-    // 消費後もメッセージのキーでそのまま接続できる
+    expect(consumed?.exhibitorKind).toBeNull();
+    // 消費後もそのキーでそのまま接続できる
     expect(
       (await findAiEditKeyEvent(db, material.key))?.eventId,
     ).toBe('event-1');
@@ -175,7 +175,7 @@ describe('ai-connect-token（ワンタイム・24時間）', () => {
     expect(afterDoc?.data.keyCiphertext).toBeNull();
     // 2回目は開けない
     expect(await consumeAiConnectToken(db, issued.token, NOW)).toBeNull();
-    // 2回目を開けなくても、メッセージのキーは効いたまま
+    // 2回目を開けなくても、キーは効いたまま
     expect(
       (await findAiEditKeyEvent(db, material.key))?.eventId,
     ).toBe('event-1');
@@ -208,8 +208,34 @@ describe('ai-connect-token（ワンタイム・24時間）', () => {
     expect(await findAiEditKeyEvent(db, material.key)).toBeNull();
   });
 
-  it('参加店・協賛: 接続メッセージと同じキーが返って消費後も効く', async () => {
+  it('参加店・協賛: 発行したキーと同じキーが返り、区別も返る', async () => {
     const { db } = createFakeDb();
+    const material = await issueExhibitorAiKey(db, 'event-1', 'shop-1', 'AI');
+    const issued = await issueAiConnectToken(
+      db,
+      {
+        eventId: 'event-1',
+        kind: 'exhibitor',
+        keyId: material.keyId,
+        key: material.key,
+        exhibitorId: 'shop-1',
+        exhibitorKind: 'advertiser',
+      },
+      NOW,
+    );
+    const consumed = await consumeAiConnectToken(db, issued.token, NOW);
+    expect(consumed?.kind).toBe('exhibitor');
+    expect(consumed?.exhibitorId).toBe('shop-1');
+    expect(consumed?.exhibitorKind).toBe('advertiser');
+    expect(consumed?.key).toBe(material.key);
+    expect(
+      (await findExhibitorAiKey(db, material.key))?.exhibitorId,
+    ).toBe('shop-1');
+    expect(await consumeAiConnectToken(db, issued.token, NOW)).toBeNull();
+  });
+
+  it('区別を持たない旧トークンは参加店レコードから区別を引く', async () => {
+    const { db, store } = createFakeDb();
     const material = await issueExhibitorAiKey(db, 'event-1', 'shop-1', 'AI');
     const issued = await issueAiConnectToken(
       db,
@@ -222,14 +248,17 @@ describe('ai-connect-token（ワンタイム・24時間）', () => {
       },
       NOW,
     );
+    // この変更前に発行されたトークンを再現する（区別を持たない）
+    const tokenDoc = store.get(
+      `aiConnectTokens/${aiConnectTokenHash(issued.token)}`,
+    );
+    if (tokenDoc) delete tokenDoc.data.exhibitorKind;
+    store.set('events/event-1/exhibitors/shop-1', {
+      data: { kind: 'advertiser' },
+    });
     const consumed = await consumeAiConnectToken(db, issued.token, NOW);
-    expect(consumed?.kind).toBe('exhibitor');
-    expect(consumed?.exhibitorId).toBe('shop-1');
+    expect(consumed?.exhibitorKind).toBe('advertiser');
     expect(consumed?.key).toBe(material.key);
-    expect(
-      (await findExhibitorAiKey(db, material.key))?.exhibitorId,
-    ).toBe('shop-1');
-    expect(await consumeAiConnectToken(db, issued.token, NOW)).toBeNull();
   });
 
   it('24時間を過ぎたら開けない', async () => {

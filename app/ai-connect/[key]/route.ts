@@ -1,12 +1,15 @@
 // app/ai-connect/[key]/route.ts
 // AI連携URL（/ai-connect/{token}）。キー発行時に画面へ出る1つのURLで、
 // 主催者（参加店・協賛も同じ）はこれをコピーして自分の AI に渡すだけ。
-// AI が開くと、実プロジェクトID入りのベースURL・キー・最初の一手・
-// ガイドURLが入った軽い Markdown が返る（ガイド全文は載せない。
-// 大きな応答はAI側の取得で失敗・切り捨てされやすいため）。
+// AI が開くと、元の「接続メッセージ」（buildAiConnectionMessage /
+// buildExhibitorAiConnectionMessage）がそのまま返る。ガイドURL・
+// 実プロジェクトID入りのベースURL・キーと X-AI-Key ヘッダ・
+// setup-status の最初の一手・ガイド付きセットアップの指示・
+// 明示のID行だけの文で、見出し・注意書き・ガイド全文など
+// それ以外のものは一切足さない。
 // 既定は text/plain。Accept に text/html を含む取得（ブラウザや
 // HTML前提の取得ツール）には、同じ本文を <pre> に入れた最小の
-// HTML で返す（本文の内容は同一）。
+// HTML で返す（見える本文は平文と同一）。
 //
 // ワンタイム（2026-12-24 石井さん）:
 // - 開けるのは1度だけ・発行から24時間以内だけ。最初に開いたAIだけが
@@ -22,14 +25,14 @@
 //   no-referrer で、検索・キャッシュ・参照元にトークンを残さない。
 // - 取得だけではレート制限を消費せず、最終利用時刻も更新しない
 //   （説明を読む行為はAPI利用ではない）。
-// - 発行画面の接続メッセージに出したキーと、ここで返すキーは同一
-//   （lib/ai-connect-token.ts）。URLを開けなかったAIには、画面の
-//   接続メッセージを貼り直せば同じキーで接続できる。
+// - ここで返すキーは発行したキーそのもの（消費で差し替えない。
+//   lib/ai-connect-token.ts の暗号化保存）。発行画面には連携URL
+//   だけを出し、接続メッセージやキーは表示しない。
 import { db } from '@/lib/firebase-admin';
 import { consumeAiConnectToken } from '@/lib/ai-connect-token';
 import {
-  buildAiConnectPage,
-  buildExhibitorAiConnectPage,
+  buildAiConnectionMessage,
+  buildExhibitorAiConnectionMessage,
 } from '@/lib/event-ai-edit-guide';
 import { resolveAppOrigin } from '@/lib/app-origin';
 
@@ -72,8 +75,7 @@ function page(request: Request, body: string): Response {
   const html = [
     '<!doctype html>',
     '<html lang="ja"><head><meta charset="utf-8">',
-    '<meta name="robots" content="noindex, nofollow">',
-    '<title>Push-taro スタンプラリー AI接続ページ</title></head>',
+    '<meta name="robots" content="noindex, nofollow"></head>',
     `<body><pre>${escapeHtml(body)}</pre></body></html>`,
     '',
   ].join('\n');
@@ -133,7 +135,7 @@ export async function GET(
     if (consumed.kind === 'organizer') {
       return page(
         request,
-        buildAiConnectPage({
+        buildAiConnectionMessage({
           origin,
           eventId: consumed.eventId,
           key: consumed.key,
@@ -142,8 +144,9 @@ export async function GET(
     }
     return page(
       request,
-      buildExhibitorAiConnectPage({
+      buildExhibitorAiConnectionMessage({
         origin,
+        kind: consumed.exhibitorKind ?? 'shop',
         key: consumed.key,
         eventId: consumed.eventId,
         exhibitorId: consumed.exhibitorId,

@@ -11,17 +11,21 @@
 //   保存しない）。キー（主催者 aiEditKeys / 参加店・協賛
 //   exhibitorAiKeys）に紐づき、キーが失効していれば開けない。
 // - 消費はトランザクションで原子的に行う（同時アクセスでも1回だけ）。
-// - 発行画面には連携URLと並べて、キー入りの接続メッセージも出す
-//   （URLを開けないAI向けの予備。2026-12-24 復活）。そのため消費で
-//   キーを差し替えてはいけない（メッセージのキーが死ぬ）。代わりに
-//   発行時に、キー平文を「トークン平文から導いた鍵」で暗号化した
-//   暗号文だけをトークンのドキュメントに置く。消費時は提示された
-//   トークンで復号し、発行画面のメッセージと同じキーをそのまま
-//   返す。平文は保存されず、ドキュメントだけが漏れても（IDは
-//   トークンのハッシュ）復号できない。消費したら暗号文は消す。
-// - 暗号文を持たない旧トークン（この変更前に発行され、接続
-//   メッセージが画面に出ていなかった分）は、従来どおり消費時に
-//   キーを新しい平文へ差し替えて返す（24時間で自然に無くなる）。
+// - 発行画面に出すのは連携URLだけで、接続メッセージやキーは
+//   表示しない。連携URLを開いた応答の本文は元の接続メッセージ
+//   そのもので、そこに入るキーは発行したキーそのものにする
+//   （消費でキーを差し替えない）。そのため発行時に、キー平文を
+//   「トークン平文から導いた鍵」で暗号化した暗号文だけを
+//   トークンのドキュメントに置く。消費時は提示されたトークンで
+//   復号し、発行したキーと同じキーをそのまま返す。平文は保存
+//   されず、ドキュメントだけが漏れても（IDはトークンのハッシュ）
+//   復号できない。消費したら暗号文は消す。
+// - 暗号文を持たない旧トークン（暗号化保存の前に発行された分）は、
+//   従来どおり消費時にキーを新しい平文へ差し替えて返す
+//   （24時間で自然に無くなる）。
+// - 参加店・協賛の区別（exhibitorKind）もトークンに持たせ、
+//   接続メッセージの文面（お店／広告）を消費時に決められるように
+//   する。区別を持たない旧トークンは、参加店レコードから引く。
 import {
   createCipheriv,
   createDecipheriv,
@@ -45,6 +49,9 @@ export const AI_CONNECT_TOKEN_TTL_MS = 24 * 60 * 60 * 1000;
 
 export type AiConnectTokenKind = 'organizer' | 'exhibitor';
 
+/** 参加店・協賛の区別（接続メッセージの文面用）。 */
+export type AiConnectExhibitorKind = 'shop' | 'advertiser';
+
 export interface IssuedAiConnectToken {
   /** 平文トークン（連携URLに入れて一度だけ表示する。保存はしない） */
   token: string;
@@ -55,10 +62,12 @@ export interface ConsumedAiConnectToken {
   kind: AiConnectTokenKind;
   eventId: string;
   exhibitorId: string | null;
+  /** 参加店・協賛の区別（主催者の場合は null）。 */
+  exhibitorKind: AiConnectExhibitorKind | null;
   keyId: string;
   /**
-   * キー平文（この応答で渡す）。発行画面の接続メッセージに出した
-   * キーと同一（旧トークンの場合だけ、消費時に差し替えた新しいキー）。
+   * キー平文（この応答で渡す）。発行したキーと同一（旧トークンの
+   * 場合だけ、消費時に差し替えた新しいキー）。
    */
   key: string;
 }
@@ -137,9 +146,10 @@ export async function issueAiConnectToken(
     eventId: string;
     kind: AiConnectTokenKind;
     keyId: string;
-    /** 発行直後のキー平文（接続メッセージに出すものと同一） */
+    /** 発行直後のキー平文（連携URLを開いた応答で返すものと同一） */
     key: string;
     exhibitorId?: string | null;
+    exhibitorKind?: AiConnectExhibitorKind | null;
   },
   now: Date = new Date(),
 ): Promise<IssuedAiConnectToken> {
@@ -153,6 +163,7 @@ export async function issueAiConnectToken(
       kind: input.kind,
       keyId: input.keyId,
       exhibitorId: input.exhibitorId ?? null,
+      exhibitorKind: input.exhibitorKind ?? null,
       keyCiphertext: encryptKeyForToken(token, input.key),
       createdAt: FieldValue.serverTimestamp(),
       expiresAt,
@@ -163,12 +174,11 @@ export async function issueAiConnectToken(
 
 /**
  * ワンタイムトークンを消費する。未消費・期限内・紐づくキーが有効な
- * ときだけ、消費済みにしてキー平文を返す。返すキーは発行画面の
- * 接続メッセージに出したキーと同一で、消費後もメッセージのキーは
- * そのまま使える（暗号文を持たない旧トークンだけ、従来どおり
- * キーを差し替えて新しい平文を返す）。それ以外（存在しない・
- * 消費済み・期限切れ・キー失効・復号失敗）は理由を区別せず null
- * （呼び出し側は同じ 404 に倒す）。
+ * ときだけ、消費済みにしてキー平文を返す。返すキーは発行した
+ * キーと同一で、消費後もそのまま使える（暗号文を持たない
+ * 旧トークンだけ、従来どおりキーを差し替えて新しい平文を返す）。
+ * それ以外（存在しない・消費済み・期限切れ・キー失効・復号失敗）は
+ * 理由を区別せず null（呼び出し側は同じ 404 に倒す）。
  */
 export async function consumeAiConnectToken(
   db: Firestore,
@@ -231,29 +241,52 @@ export async function consumeAiConnectToken(
       return null;
     }
 
+    // 参加店・協賛の区別（接続メッセージの文面用）。トークンに
+    // 持たせた値を正とし、持たない旧トークンは参加店レコードから
+    // 引く（引けなければ参加店として扱う）。
+    let exhibitorKind: AiConnectExhibitorKind | null = null;
+    if (kind === 'exhibitor') {
+      if (data.exhibitorKind === 'shop' || data.exhibitorKind === 'advertiser') {
+        exhibitorKind = data.exhibitorKind;
+      } else {
+        const exhibitorSnap = await transaction.get(
+          db
+            .collection('events')
+            .doc(eventId)
+            .collection('exhibitors')
+            .doc(exhibitorId as string),
+        );
+        exhibitorKind =
+          exhibitorSnap.exists &&
+          (exhibitorSnap.data() ?? {}).kind === 'advertiser'
+            ? 'advertiser'
+            : 'shop';
+      }
+    }
+
     const storedCiphertext =
       typeof data.keyCiphertext === 'string' && data.keyCiphertext
         ? data.keyCiphertext
         : null;
     if (storedCiphertext) {
-      // 発行画面の接続メッセージと同じキーを返す。キー自体は
-      // 差し替えないので、メッセージのキーも消費後そのまま使える。
+      // 発行したキーと同じキーを返す。キー自体は差し替えないので、
+      // 消費後もそのまま使える。
       const key = decryptKeyForToken(token, storedCiphertext);
       if (!key) return null;
       transaction.update(tokenRef, {
         consumedAt: now,
         keyCiphertext: null,
       });
-      return { kind, eventId, exhibitorId, keyId, key };
+      return { kind, eventId, exhibitorId, exhibitorKind, keyId, key };
     }
 
-    // 旧トークン（暗号文なし・接続メッセージ未表示）: 従来どおり
+    // 旧トークン（暗号文なし）: 従来どおり
     // キーを差し替えて、その応答でだけ新しい平文を渡す。
     transaction.update(tokenRef, { consumedAt: now });
     transaction.update(keyRef, {
       keyHash: rotatedHash,
       keyLookupHash: rotatedLookupHash,
     });
-    return { kind, eventId, exhibitorId, keyId, key: rotated.key };
+    return { kind, eventId, exhibitorId, exhibitorKind, keyId, key: rotated.key };
   });
 }

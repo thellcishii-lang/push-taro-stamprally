@@ -6,11 +6,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   aiEditEndpoints,
-  buildAiConnectPage,
   buildAiConnectUrl,
   buildAiConnectionMessage,
   buildAiEditGuide,
-  buildExhibitorAiConnectPage,
   buildExhibitorAiConnectionMessage,
   buildExhibitorAiGuideSection,
 } from './event-ai-edit-guide';
@@ -122,6 +120,8 @@ describe('buildAiConnectionMessage（主催者向け接続メッセージ）', (
     const guide = buildAiEditGuide('https://example.com');
     expect(guide).toContain('GET https://example.com/api/ai/v1/events');
     expect(guide).not.toContain('主催者に確認してください');
+    // 発行画面に出るのは連携URLだけ（接続メッセージを貼らせる案内は無い）
+    expect(guide).not.toContain('接続メッセージを貼');
     expect(guide).not.toContain('飯能');
   });
 });
@@ -221,7 +221,7 @@ describe('AI編集拡張（S10）のエンドポイントと確認ルール', ()
   });
 });
 
-describe('buildAiConnectUrl / buildAiConnectPage（連携URL形式）', () => {
+describe('buildAiConnectUrl（連携URL形式）', () => {
   it('連携URLは {origin}/ai-connect/{token} で、トークンはURLエンコードされる', () => {
     expect(buildAiConnectUrl('https://example.com/', 'ai-key-123')).toBe(
       'https://example.com/ai-connect/ai-key-123',
@@ -229,56 +229,5 @@ describe('buildAiConnectUrl / buildAiConnectPage（連携URL形式）', () => {
     expect(buildAiConnectUrl('https://example.com', 'a/b c')).toBe(
       'https://example.com/ai-connect/a%2Fb%20c',
     );
-  });
-
-  it('接続ページは軽く、ID・ベースURL・キー・最初の一手・ガイドURLが入る（ガイド全文は載せない）', () => {
-    const page = buildAiConnectPage({
-      origin: 'https://example.com/',
-      eventId: 'proj-1',
-      key: 'ai-key-123',
-    });
-    expect(page).toContain('- プロジェクトID: proj-1');
-    expect(page).toContain(
-      '- APIのベースURL: https://example.com/api/ai/v1/events/proj-1',
-    );
-    expect(page).toContain('- AI編集キー: ai-key-123');
-    expect(page).toContain('- 認証ヘッダ: X-AI-Key: ai-key-123');
-    expect(page).toContain('https://example.com/ai-edit-guide');
-    expect(page).toContain(
-      'ベースURLには私のプロジェクトIDが入っています。ガイド中の {eventId} はこのベースURLのプロジェクトID部分です。プロジェクトIDやURLを推測したり組み立て直したりせず、このベースURLをそのまま使ってください。',
-    );
-    expect(page).toContain(
-      'GET https://example.com/api/ai/v1/events/proj-1/setup-status',
-    );
-    expect(page).toContain('はじめの進め方（ガイド付きセットアップ）');
-    expect(page).toContain('質問に答えることと画像を渡すことだけ');
-    // ガイド全文は載せず、ガイドURLを取得して読んでもらう（軽い応答）
-    expect(page).not.toContain('できること（エンドポイント）');
-    expect(page).not.toContain('必ず守る確認ルール');
-    expect(page.length).toBeLessThan(3000);
-    expect(page).not.toContain('/api/ai/v1/events/{eventId}');
-    expect(page).not.toContain('飯能');
-  });
-
-  it('参加店・協賛の接続ページに発見入口・キー・自分専用キーの章が入る', () => {
-    const page = buildExhibitorAiConnectPage({
-      origin: 'https://example.com/',
-      key: 'shop-key-1',
-      eventId: 'proj-1',
-      exhibitorId: 'shop-1',
-    });
-    expect(page).toContain('- プロジェクトID: proj-1');
-    expect(page).toContain('- 参加店・協賛ID: shop-1');
-    expect(page).toContain(
-      '- 最初のアクセス先: https://example.com/api/ai/v1/me',
-    );
-    expect(page).toContain('- 自分専用キー: shop-key-1');
-    expect(page).toContain('- 認証ヘッダ: X-AI-Key: shop-key-1');
-    expect(page.length).toBeLessThan(3000);
-    expect(page).toContain('https://example.com/ai-edit-guide');
-    expect(page).toContain('私のお店・会社の情報の編集だけ');
-    expect(page).toContain('ページ作りの進め方（基本形）');
-    // 主催者向けの章は混ぜない
-    expect(page).not.toContain('はじめの進め方（ガイド付きセットアップ）');
   });
 });
